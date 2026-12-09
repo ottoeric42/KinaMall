@@ -1,0 +1,1626 @@
+import 'dotenv/config';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import path from 'path';
+import { createServer as createViteServer } from 'vite';
+import {
+  createStandardConfig,
+  MARKETPLACE_CATEGORIES,
+  PLAN_ENTITLEMENTS,
+  THEME_PRESETS,
+} from './src/config/themes.ts';
+import {
+  hashPassword,
+  optionalAuth,
+  requireAuth,
+  requireRole,
+  signSessionToken,
+  timingSafeEqualStrings,
+  verifyPassword,
+  type AuthenticatedRequest,
+} from './server/auth.ts';
+import {
+  enforcePlanAndSanitizeConfig,
+  sanitizeText,
+  validateCustomHostname,
+  validateSellerSlug,
+} from './server/security.ts';
+import type { StoredUserRecord } from './server/seedData.ts';
+import { getDb, updateDb } from './server/storeDb.ts';
+import type {
+  MarketplaceCategory,
+  Order,
+  OrderItem,
+  OrderStatus,
+  Product,
+  PublicUser,
+  SellerOrderSubtotal,
+  SellerTenant,
+  StorefrontConfig,
+  SubscriptionPlan,
+  TenantResolutionResponse,
+} from './src/types/storefront.ts';
+
+const PORT = Number(process.env.PORT || 3000);
+const isProduction = process.env.NODE_ENV === 'production';
+
+const VALID_MARKETPLACE_CATEGORIES = new Set<MarketplaceCategory>(
+  MARKETPLACE_CATEGORIES.map((c) => c.id)
+);
+
+function toPublicUser(u: StoredUserRecord): PublicUser {
+  return {
+    id: u.id,
+    fullName: u.fullName,
+    email: u.email,
+    phone: u.phone,
+    role: u.role,
+    sellerSlug: u.sellerSlug,
+    defaultAddress: u.defaultAddress,
+    savedProductIds: u.savedProductIds,
+    status: u.status,
+    createdAt: u.createdAt,
+  };
+}
+
+function resolveTenantFromRequest(req: Request): {
+  mode: 'marketplace' | 'storefront';
+  resolvedVia: TenantResolutionResponse['resolvedVia'];
+  host: string;
+  tenant: SellerTenant | null;
+} {
+  const db = getDb();
+  const forwardedHost = req.headers['x-forwarded-host'];
+  const rawHost =
+    (typeof forwardedHost === 'string' ? forwardedHost.split(',')[0] : req.headers.host) ||
+    'kinamall.com';
+  const host = rawHost.trim().toLowerCase().split(':')[0];
+
+  const customDomainMatch = db.tenants.find(
+    (t) =>
+      t.status === 'active' &&
+      t.customDomain.domain &&
+      t.customDomain.status === 'verified' &&
+      t.customDomain.domain.toLowerCase() === host
+  );
+  if (customDomainMatch) {
+    return {
+      mode: 'storefront',
+      resolvedVia: 'custom_domain',
+      host,
+      tenant: customDomainMatch,
+    };
+  }
+
+  if (host.endsWith('.kinamall.com') && host !== 'www.kinamall.com') {
+    const sub = host.slice(0, -'.kinamall.com'.length);
+    const tenant = db.tenants.find((t) => t.slug === sub && t.status === 'active') || null;
+    if (tenant) {
+      return { mode: 'storefront', resolvedVia: 'subdomain', host, tenant };
+    }
+  }
+  if (host.endsWith('.localhost')) {
+    const sub = host.slice(0, -'.localhost'.length);
+    const tenant = db.tenants.find((t) => t.slug === sub && t.status === 'active') || null;
+    if (tenant) {
+      return { mode: 'storefront', resolvedVia: 'subdomain', host, tenant };
+    }
+  }
+
+  const queryStore = typeof req.query.store === 'string' ? req.query.store.trim().toLowerCase() : '';
+  if (queryStore) {
+    const tenant = db.tenants.find((t) => t.slug === queryStore && t.status === 'active') || null;
+    if (tenant) {
+      return { mode: 'storefront', resolvedVia: 'query', host, tenant };
+    }
+  }
+
+  const simulatedHost =
+    typeof req.query.host === 'string' ? req.query.host.trim().toLowerCase().split(':')[0] : '';
+  if (simulatedHost) {
+    const byCustom = db.tenants.find(
+      (t) =>
+        t.status === 'active' &&
+        t.customDomain.domain &&
+        t.customDomain.status === 'verified' &&
+        t.customDomain.domain.toLowerCase() === simulatedHost
+    );
+    if (byCustom) {
+      return { mode: 'storefront', resolvedVia: 'custom_domain', host: simulatedHost, tenant: byCustom };
+    }
+    if (simulatedHost.endsWith('.kinamall.com') && simulatedHost !== 'www.kinamall.com') {
+      const sub = simulatedHost.slice(0, -'.kinamall.com'.length);
+      const bySub = db.tenants.find((t) => t.slug === sub && t.status === 'active') || null;
+      if (bySub) {
+        return { mode: 'storefront', resolvedVia: 'subdomain', host: simulatedHost, tenant: bySub };
+      }
+    }
+  }
+
+  const pathParam = typeof req.query.path === 'string' ? req.query.path : req.path;
+  const pathMatch = pathParam.match(/^\/s\/([a-z0-9-]+)/i);
+  if (pathMatch) {
+    const slug = pathMatch[1].toLowerCase();
+    const tenant = db.tenants.find((t) => t.slug === slug && t.status === 'active') || null;
+    if (tenant) {
+      return { mode: 'storefront', resolvedVia: 'path', host, tenant };
+    }
+  }
+
+  return { mode: 'marketplace', resolvedVia: 'root', host, tenant: null };
+}
+
+function toTenantDirectory(tenants: SellerTenant[]): TenantResolutionResponse['allTenants'] {
+  return tenants.map((t) => ({
+    id: t.id,
+    slug: t.slug,
+    name: t.name,
+    category: t.category,
+    location: t.location,
+    plan: t.plan,
+    status: t.status,
+    themeId: t.publishedConfig.themeId,
+    customDomain: t.customDomain.domain,
+    customDomainVerified: t.customDomain.status === 'verified',
+  }));
+}
+
+function createTenantRecord(params: {
+  name: string;
+  slug: string;
+  category: MarketplaceCategory;
+  location: string;
+  plan: SubscriptionPlan;
+  tagline: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  hours?: string;
+  ownerUserId?: string;
+}): { tenant: SellerTenant; product: Product } {
+  const { name, slug, category, location, plan, tagline, ownerUserId } = params;
+  const baseConfig = createStandardConfig(name, tagline);
+
+  if (plan !== 'starter') {
+    const themeByCategory =
+      category === 'Fashion'
+        ? 'theme-fashion'
+        : category === 'Electronics' || category === 'Vehicles'
+          ? 'theme-electronics'
+          : category === 'Groceries' || category === 'Agriculture'
+            ? 'theme-groceries'
+            : 'theme-general';
+    const preset = THEME_PRESETS[themeByCategory];
+    baseConfig.themeId = preset.id;
+    baseConfig.colors = { ...preset.colors };
+    baseConfig.fontPair = preset.defaultFontPair;
+    baseConfig.productLayout = preset.defaultProductLayout;
+    baseConfig.hero.bannerImageUrl = preset.bannerImageUrl;
+    baseConfig.hero.layout = preset.defaultHeroLayout;
+  }
+
+  const now = new Date().toISOString();
+  const newSellerId = `seller-${slug}-${Date.now().toString(36)}`;
+  const newTenant: SellerTenant = {
+    id: newSellerId,
+    slug,
+    name,
+    category,
+    location,
+    plan,
+    status: 'active',
+    ownerUserId,
+    description: tagline,
+    businessInfo: {
+      email: sanitizeText(params.email, 80, `hello@${slug}.pg`),
+      phone: sanitizeText(params.phone, 32, '+675 321 0100'),
+      address: sanitizeText(params.address, 120, location),
+      hours: sanitizeText(params.hours, 60, 'Mon–Sat · 8:30 AM – 5:30 PM PGT'),
+      fulfillmentNote: 'Dispatches within 1 business day across PNG.',
+    },
+    publishedConfig: baseConfig,
+    draftConfig: structuredClone(baseConfig),
+    hasUnpublishedChanges: false,
+    customDomain: {
+      domain: '',
+      status: 'unconfigured',
+      cnameTarget: `${slug}.kinamall.com`,
+      verificationRecord: `kinamall-verify=${slug.slice(0, 6)}${Math.floor(1000 + Math.random() * 9000)}`,
+    },
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const starterVariant =
+    category === 'Fashion'
+      ? 'fashion'
+      : category === 'Electronics'
+        ? 'audio'
+        : category === 'Groceries' || category === 'Agriculture'
+          ? 'pantry'
+          : 'object';
+
+  const starterProduct: Product = {
+    id: `prod-${slug}-1`,
+    sellerId: newSellerId,
+    sellerSlug: slug,
+    sellerName: name,
+    title: `${name} Signature Item`,
+    category,
+    marketplaceCategory: category,
+    price: category === 'Groceries' || category === 'Agriculture' ? 45 : category === 'Electronics' ? 390 : 145,
+    unitLabel: 'Edition 01',
+    stock: 25,
+    sku: `${slug.slice(0, 3).toUpperCase()}-001`,
+    featured: true,
+    moderationStatus: 'approved',
+    rating: 4.9,
+    reviewCount: 1,
+    visualVariant: starterVariant,
+    accentHex: baseConfig.colors.accent,
+    description: `Flagship listing from ${name} (${location}), backed by unified KinaMall checkout.`,
+    specs: [
+      { label: 'Seller', value: name },
+      { label: 'Location', value: location },
+    ],
+  };
+
+  return { tenant: newTenant, product: starterProduct };
+}
+
+function requireSellerAccess(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  if (!req.auth) {
+    res.status(401).json({ error: 'Please sign in as the store owner or administrator.' });
+    return;
+  }
+  const db = getDb();
+  const tenant = db.tenants.find((t) => t.slug === req.params.slug);
+  if (!tenant) {
+    res.status(404).json({ error: 'Seller storefront not found.' });
+    return;
+  }
+  if (req.auth.role === 'admin') {
+    next();
+    return;
+  }
+  if (req.auth.role === 'seller' && req.auth.sellerSlug === tenant.slug) {
+    next();
+    return;
+  }
+  res.status(403).json({ error: 'You do not have permission to manage this storefront.' });
+}
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '1mb' }));
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ status: 'ok', service: 'kinamall-multi-tenant' });
+  });
+
+  // ===========================================================================
+  // AUTHENTICATION & USER ROLES
+  // ===========================================================================
+
+  app.post('/api/auth/register', (req: Request, res: Response) => {
+    const body = req.body as {
+      fullName?: string;
+      email?: string;
+      phone?: string;
+      password?: string;
+      role?: 'customer' | 'seller';
+      storeName?: string;
+      storeSlug?: string;
+      storeCategory?: MarketplaceCategory;
+      storeLocation?: string;
+      plan?: SubscriptionPlan;
+    };
+
+    const fullName = sanitizeText(body.fullName, 70);
+    const email = sanitizeText(body.email, 90).toLowerCase();
+    const phone = sanitizeText(body.phone, 30, '+675 7000 0000');
+    const password = typeof body.password === 'string' ? body.password : '';
+    const role = body.role === 'seller' ? 'seller' : 'customer';
+
+    if (!fullName || !email || !email.includes('@') || password.length < 6) {
+      res.status(400).json({
+        error: 'Full name, valid email, and a password of at least 6 characters are required.',
+      });
+      return;
+    }
+
+    const db = getDb();
+    if (db.users.some((u) => u.email === email)) {
+      res.status(409).json({ error: 'An account with this email already exists.' });
+      return;
+    }
+
+    let createdTenant: SellerTenant | undefined;
+    let createdProduct: Product | undefined;
+    let sellerSlug: string | undefined;
+
+    if (role === 'seller') {
+      if (!db.platformConfig.allowNewSellerRegistration) {
+        res.status(403).json({ error: 'New seller registration is currently paused by platform admin.' });
+        return;
+      }
+      const storeName = sanitizeText(body.storeName, 60);
+      if (!storeName || storeName.length < 2) {
+        res.status(400).json({ error: 'Store name is required to register as a seller.' });
+        return;
+      }
+      const slugCheck = validateSellerSlug(
+        body.storeSlug || storeName.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+      );
+      if (!slugCheck.ok) {
+        res.status(400).json({ error: slugCheck.error });
+        return;
+      }
+      if (db.tenants.some((t) => t.slug === slugCheck.slug)) {
+        res.status(409).json({ error: `Subdomain ${slugCheck.slug}.kinamall.com is already taken.` });
+        return;
+      }
+
+      const category: MarketplaceCategory =
+        body.storeCategory && VALID_MARKETPLACE_CATEGORIES.has(body.storeCategory)
+          ? body.storeCategory
+          : 'More';
+      const location = sanitizeText(body.storeLocation, 60, 'Port Moresby, NCD');
+      const plan: SubscriptionPlan =
+        body.plan && body.plan in PLAN_ENTITLEMENTS ? body.plan : 'starter';
+
+      sellerSlug = slugCheck.slug;
+      const provisioned = createTenantRecord({
+        name: storeName,
+        slug: slugCheck.slug,
+        category,
+        location,
+        plan,
+        tagline: `Independent ${category.toLowerCase()} storefront in ${location}.`,
+        email,
+        phone,
+      });
+      createdTenant = provisioned.tenant;
+      createdProduct = provisioned.product;
+    }
+
+    const userId = `usr-${Date.now().toString(36)}`;
+    const newUser: StoredUserRecord = {
+      id: userId,
+      fullName,
+      email,
+      phone,
+      passwordHash: hashPassword(password),
+      role,
+      sellerSlug,
+      defaultAddress: {
+        address: '',
+        city: 'Port Moresby',
+        province: 'National Capital District',
+        postalCode: '121',
+      },
+      savedProductIds: [],
+      status: 'active',
+      createdAt: new Date().toISOString(),
+    };
+
+    if (createdTenant) {
+      createdTenant.ownerUserId = userId;
+    }
+
+    updateDb((draft) => {
+      draft.users.unshift(newUser);
+      if (createdTenant && createdProduct) {
+        draft.tenants.unshift(createdTenant);
+        draft.products.unshift(createdProduct);
+      }
+    });
+
+    const token = signSessionToken({
+      userId: newUser.id,
+      email: newUser.email,
+      role: newUser.role,
+      sellerSlug: newUser.sellerSlug,
+    });
+
+    res.status(201).json({
+      token,
+      user: toPublicUser(newUser),
+      tenant: createdTenant,
+      product: createdProduct,
+    });
+  });
+
+  app.post('/api/auth/login', (req: Request, res: Response) => {
+    const email = sanitizeText(req.body?.email, 90).toLowerCase();
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!email || !password) {
+      res.status(400).json({ error: 'Email and password are required.' });
+      return;
+    }
+
+    const db = getDb();
+    const user = db.users.find((u) => u.email === email);
+    if (!user || !verifyPassword(password, user.passwordHash)) {
+      res.status(401).json({ error: 'Invalid email or password.' });
+      return;
+    }
+    if (user.status === 'suspended') {
+      res.status(403).json({ error: 'This account has been suspended.' });
+      return;
+    }
+
+    const token = signSessionToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      sellerSlug: user.sellerSlug,
+    });
+
+    res.json({ token, user: toPublicUser(user) });
+  });
+
+  app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    if (req.auth?.role === 'admin') {
+      res.json({
+        user: {
+          id: req.auth.userId,
+          fullName: 'KinaMall Platform Administrator',
+          email: req.auth.email,
+          phone: '+675 300 0000',
+          role: 'admin',
+          defaultAddress: {
+            address: 'KinaMall HQ, Harbourside',
+            city: 'Port Moresby',
+            province: 'NCD',
+            postalCode: '121',
+          },
+          savedProductIds: [],
+          status: 'active',
+          createdAt: new Date().toISOString(),
+        } satisfies PublicUser,
+      });
+      return;
+    }
+
+    const user = db.users.find((u) => u.id === req.auth?.userId);
+    if (!user) {
+      res.status(404).json({ error: 'User account not found.' });
+      return;
+    }
+    res.json({ user: toPublicUser(user) });
+  });
+
+  // Claim an unclaimed seeded storefront so a user can manage it with real scrypt credentials
+  app.post('/api/tenants/:slug/claim', (req: Request, res: Response) => {
+    const db = getDb();
+    const tenant = db.tenants.find((t) => t.slug === req.params.slug);
+    if (!tenant) {
+      res.status(404).json({ error: 'Storefront not found.' });
+      return;
+    }
+    if (tenant.ownerUserId) {
+      res.status(409).json({
+        error: 'This storefront is already claimed. Sign in with the owner email and password.',
+      });
+      return;
+    }
+
+    const fullName = sanitizeText(req.body?.fullName, 70, `${tenant.name} Owner`);
+    const email = sanitizeText(req.body?.email, 90).toLowerCase();
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!email || !email.includes('@') || password.length < 6) {
+      res.status(400).json({ error: 'Valid email and password (6+ characters) are required.' });
+      return;
+    }
+    if (db.users.some((u) => u.email === email)) {
+      res.status(409).json({ error: 'Email already registered. Please sign in instead.' });
+      return;
+    }
+
+    const userId = `usr-seller-${Date.now().toString(36)}`;
+    const newUser: StoredUserRecord = {
+      id: userId,
+      fullName,
+      email,
+      phone: tenant.businessInfo.phone,
+      passwordHash: hashPassword(password),
+      role: 'seller',
+      sellerSlug: tenant.slug,
+      defaultAddress: {
+        address: tenant.businessInfo.address,
+        city: tenant.location.split(',')[0] || 'Port Moresby',
+        province: 'NCD',
+        postalCode: '121',
+      },
+      savedProductIds: [],
+      status: 'active',
+      createdAt: new Date().toISOString(),
+    };
+
+    let updatedTenant: SellerTenant | null = null;
+    updateDb((draft) => {
+      draft.users.unshift(newUser);
+      const t = draft.tenants.find((item) => item.slug === req.params.slug);
+      if (t) {
+        t.ownerUserId = userId;
+        updatedTenant = t;
+      }
+    });
+
+    const token = signSessionToken({
+      userId: newUser.id,
+      email: newUser.email,
+      role: 'seller',
+      sellerSlug: tenant.slug,
+    });
+
+    res.status(201).json({ token, user: toPublicUser(newUser), tenant: updatedTenant });
+  });
+
+  // ===========================================================================
+  // CUSTOMER ACCOUNT ROUTES
+  // ===========================================================================
+
+  app.patch('/api/customer/profile', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const fullName = sanitizeText(req.body?.fullName, 70);
+    const phone = sanitizeText(req.body?.phone, 32);
+    const addr = req.body?.defaultAddress as Partial<PublicUser['defaultAddress']> | undefined;
+
+    let updated: PublicUser | null = null;
+    updateDb((draft) => {
+      const user = draft.users.find((u) => u.id === req.auth?.userId);
+      if (!user) return;
+      if (fullName) user.fullName = fullName;
+      if (phone) user.phone = phone;
+      if (addr && typeof addr === 'object') {
+        user.defaultAddress = {
+          address: sanitizeText(addr.address, 140, user.defaultAddress.address),
+          city: sanitizeText(addr.city, 60, user.defaultAddress.city),
+          province: sanitizeText(addr.province, 60, user.defaultAddress.province),
+          postalCode: sanitizeText(addr.postalCode, 20, user.defaultAddress.postalCode),
+        };
+      }
+      updated = toPublicUser(user);
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: 'Customer profile not found.' });
+      return;
+    }
+    res.json({ user: updated });
+  });
+
+  app.get('/api/customer/orders', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const myOrders = db.orders.filter(
+      (o) => o.customerId === req.auth?.userId || o.customer.email.toLowerCase() === req.auth?.email
+    );
+    res.json({ orders: myOrders });
+  });
+
+  app.post('/api/customer/saved/:productId', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const productExists = db.products.some((p) => p.id === req.params.productId);
+    if (!productExists) {
+      res.status(404).json({ error: 'Product not found.' });
+      return;
+    }
+    let updated: PublicUser | null = null;
+    updateDb((draft) => {
+      const user = draft.users.find((u) => u.id === req.auth?.userId);
+      if (!user) return;
+      if (!user.savedProductIds.includes(req.params.productId)) {
+        user.savedProductIds.unshift(req.params.productId);
+      }
+      updated = toPublicUser(user);
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'User account not found.' });
+      return;
+    }
+    res.json({ user: updated });
+  });
+
+  app.delete('/api/customer/saved/:productId', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    let updated: PublicUser | null = null;
+    updateDb((draft) => {
+      const user = draft.users.find((u) => u.id === req.auth?.userId);
+      if (!user) return;
+      user.savedProductIds = user.savedProductIds.filter((id) => id !== req.params.productId);
+      updated = toPublicUser(user);
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'User account not found.' });
+      return;
+    }
+    res.json({ user: updated });
+  });
+
+  // ===========================================================================
+  // PUBLIC MULTI-TENANT RESOLUTION & DIRECTORY
+  // ===========================================================================
+
+  app.get('/api/tenant/resolve', (req: Request, res: Response) => {
+    const db = getDb();
+    const resolved = resolveTenantFromRequest(req);
+    const payload: TenantResolutionResponse = {
+      mode: resolved.mode,
+      resolvedVia: resolved.resolvedVia,
+      host: resolved.host,
+      tenant: resolved.tenant,
+      allTenants: toTenantDirectory(db.tenants),
+    };
+    res.json(payload);
+  });
+
+  app.get('/api/tenants', (_req: Request, res: Response) => {
+    const db = getDb();
+    res.json({
+      tenants: db.tenants,
+      directory: toTenantDirectory(db.tenants),
+      platformConfig: db.platformConfig,
+    });
+  });
+
+  app.get('/api/tenants/:slug', (req: Request, res: Response) => {
+    const db = getDb();
+    const tenant = db.tenants.find((t) => t.slug === req.params.slug);
+    if (!tenant) {
+      res.status(404).json({ error: 'Seller storefront not found.' });
+      return;
+    }
+    res.json({ tenant });
+  });
+
+  // Register a new seller storefront (also optionally links authenticated seller user)
+  app.post('/api/tenants', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    if (!db.platformConfig.allowNewSellerRegistration && req.auth?.role !== 'admin') {
+      res.status(403).json({ error: 'New seller onboarding is currently paused.' });
+      return;
+    }
+
+    const body = req.body as {
+      name?: string;
+      slug?: string;
+      category?: MarketplaceCategory;
+      location?: string;
+      plan?: SubscriptionPlan;
+      tagline?: string;
+      email?: string;
+      phone?: string;
+      address?: string;
+      hours?: string;
+    };
+
+    const name = sanitizeText(body.name, 60);
+    if (!name || name.length < 2) {
+      res.status(400).json({ error: 'Seller business name must be at least 2 characters.' });
+      return;
+    }
+
+    const slugCheck = validateSellerSlug(body.slug || name.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+    if (!slugCheck.ok) {
+      res.status(400).json({ error: slugCheck.error });
+      return;
+    }
+
+    if (db.tenants.some((t) => t.slug === slugCheck.slug)) {
+      res.status(409).json({
+        error: `Subdomain ${slugCheck.slug}.kinamall.com is already registered.`,
+      });
+      return;
+    }
+
+    const category: MarketplaceCategory =
+      body.category && VALID_MARKETPLACE_CATEGORIES.has(body.category)
+        ? body.category
+        : 'More';
+    const location = sanitizeText(body.location, 60, 'Port Moresby, NCD');
+    const plan: SubscriptionPlan =
+      body.plan && body.plan in PLAN_ENTITLEMENTS ? body.plan : 'starter';
+    const tagline = sanitizeText(
+      body.tagline,
+      140,
+      `Independent ${category.toLowerCase()} storefront in ${location}.`
+    );
+
+    const provisioned = createTenantRecord({
+      name,
+      slug: slugCheck.slug,
+      category,
+      location,
+      plan,
+      tagline,
+      email: body.email,
+      phone: body.phone,
+      address: body.address,
+      hours: body.hours,
+      ownerUserId: req.auth?.role === 'seller' ? req.auth.userId : undefined,
+    });
+
+    updateDb((draftDb) => {
+      draftDb.tenants.unshift(provisioned.tenant);
+      draftDb.products.unshift(provisioned.product);
+    });
+
+    res.status(201).json(provisioned);
+  });
+
+  // ===========================================================================
+  // SELLER DASHBOARD & STORE BUILDER (TENANT-OWNED OR ADMIN)
+  // ===========================================================================
+
+  app.get('/api/seller/:slug/dashboard', requireAuth, requireSellerAccess, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const tenant = db.tenants.find((t) => t.slug === req.params.slug);
+    if (!tenant) {
+      res.status(404).json({ error: 'Seller storefront not found.' });
+      return;
+    }
+
+    const sellerProducts = db.products.filter((p) => p.sellerId === tenant.id);
+    const sellerOrders = db.orders.filter((o) => o.items.some((i) => i.sellerId === tenant.id));
+
+    let totalRevenuePgk = 0;
+    let settledPgk = 0;
+    let pendingPgk = 0;
+    const payoutRecords: Array<{
+      orderNumber: string;
+      customerName: string;
+      grossPgk: number;
+      commissionPgk: number;
+      netPgk: number;
+      payoutStatus: 'Pending' | 'Settled';
+      orderStatus: OrderStatus;
+      createdAt: string;
+    }> = [];
+
+    for (const order of sellerOrders) {
+      const sub = order.sellerSubtotals.find((s) => s.sellerId === tenant.id);
+      if (sub) {
+        totalRevenuePgk += sub.subtotal;
+        const commission = Math.round(sub.subtotal * (db.platformConfig.commissionRatePct / 100) * 100) / 100;
+        const net = Math.round((sub.subtotal - commission) * 100) / 100;
+        if (sub.payoutStatus === 'Settled') settledPgk += net;
+        else pendingPgk += net;
+
+        payoutRecords.push({
+          orderNumber: order.orderNumber,
+          customerName: order.customer.fullName,
+          grossPgk: sub.subtotal,
+          commissionPgk: commission,
+          netPgk: net,
+          payoutStatus: sub.payoutStatus,
+          orderStatus: order.status,
+          createdAt: order.createdAt,
+        });
+      }
+    }
+
+    res.json({
+      tenant,
+      analytics: {
+        totalRevenuePgk: Math.round(totalRevenuePgk * 100) / 100,
+        settledPgk: Math.round(settledPgk * 100) / 100,
+        pendingPgk: Math.round(pendingPgk * 100) / 100,
+        orderCount: sellerOrders.length,
+        productCount: sellerProducts.length,
+        lowStockCount: sellerProducts.filter((p) => p.stock <= 10).length,
+      },
+      products: sellerProducts,
+      orders: sellerOrders,
+      payoutRecords,
+    });
+  });
+
+  app.patch('/api/tenants/:slug/plan', requireAuth, requireSellerAccess, (req: AuthenticatedRequest, res: Response) => {
+    const plan = req.body?.plan as SubscriptionPlan;
+    if (!plan || !(plan in PLAN_ENTITLEMENTS)) {
+      res.status(400).json({ error: 'Invalid subscription plan tier.' });
+      return;
+    }
+
+    let updatedTenant: SellerTenant | null = null;
+    updateDb((db) => {
+      const tenant = db.tenants.find((t) => t.slug === req.params.slug);
+      if (!tenant) return;
+      tenant.plan = plan;
+      if (plan === 'starter') {
+        tenant.draftConfig = enforcePlanAndSanitizeConfig(
+          tenant.draftConfig,
+          tenant.draftConfig,
+          plan
+        );
+        tenant.publishedConfig = enforcePlanAndSanitizeConfig(
+          tenant.publishedConfig,
+          tenant.publishedConfig,
+          plan
+        );
+      }
+      tenant.updatedAt = new Date().toISOString();
+      updatedTenant = tenant;
+    });
+
+    res.json({ tenant: updatedTenant });
+  });
+
+  app.put('/api/tenants/:slug/theme/draft', requireAuth, requireSellerAccess, (req: AuthenticatedRequest, res: Response) => {
+    const incomingConfig = req.body?.config as Partial<StorefrontConfig> | undefined;
+    const incomingBusinessInfo = req.body?.businessInfo as Partial<SellerTenant['businessInfo']> | undefined;
+
+    if (!incomingConfig || typeof incomingConfig !== 'object') {
+      res.status(400).json({ error: 'Storefront configuration payload is required.' });
+      return;
+    }
+
+    let updatedTenant: SellerTenant | null = null;
+    updateDb((db) => {
+      const tenant = db.tenants.find((t) => t.slug === req.params.slug);
+      if (!tenant) return;
+
+      tenant.draftConfig = enforcePlanAndSanitizeConfig(
+        incomingConfig,
+        tenant.draftConfig,
+        tenant.plan
+      );
+
+      if (incomingBusinessInfo && typeof incomingBusinessInfo === 'object') {
+        tenant.businessInfo = {
+          email: sanitizeText(incomingBusinessInfo.email, 80, tenant.businessInfo.email),
+          phone: sanitizeText(incomingBusinessInfo.phone, 32, tenant.businessInfo.phone),
+          address: sanitizeText(incomingBusinessInfo.address, 120, tenant.businessInfo.address),
+          hours: sanitizeText(incomingBusinessInfo.hours, 60, tenant.businessInfo.hours),
+          fulfillmentNote: sanitizeText(
+            incomingBusinessInfo.fulfillmentNote,
+            160,
+            tenant.businessInfo.fulfillmentNote
+          ),
+        };
+      }
+
+      tenant.hasUnpublishedChanges =
+        JSON.stringify(tenant.draftConfig) !== JSON.stringify(tenant.publishedConfig);
+      tenant.updatedAt = new Date().toISOString();
+      updatedTenant = tenant;
+    });
+
+    res.json({ tenant: updatedTenant });
+  });
+
+  app.post('/api/tenants/:slug/theme/publish', requireAuth, requireSellerAccess, (req: AuthenticatedRequest, res: Response) => {
+    let updatedTenant: SellerTenant | null = null;
+    updateDb((db) => {
+      const tenant = db.tenants.find((t) => t.slug === req.params.slug);
+      if (!tenant) return;
+
+      const validated = enforcePlanAndSanitizeConfig(
+        tenant.draftConfig,
+        tenant.draftConfig,
+        tenant.plan
+      );
+      tenant.draftConfig = validated;
+      tenant.publishedConfig = structuredClone(validated);
+      tenant.hasUnpublishedChanges = false;
+      tenant.updatedAt = new Date().toISOString();
+      updatedTenant = tenant;
+    });
+
+    res.json({ tenant: updatedTenant });
+  });
+
+  app.post('/api/tenants/:slug/theme/discard', requireAuth, requireSellerAccess, (req: AuthenticatedRequest, res: Response) => {
+    let updatedTenant: SellerTenant | null = null;
+    updateDb((db) => {
+      const tenant = db.tenants.find((t) => t.slug === req.params.slug);
+      if (!tenant) return;
+
+      tenant.draftConfig = structuredClone(tenant.publishedConfig);
+      tenant.hasUnpublishedChanges = false;
+      tenant.updatedAt = new Date().toISOString();
+      updatedTenant = tenant;
+    });
+
+    res.json({ tenant: updatedTenant });
+  });
+
+  app.put('/api/tenants/:slug/custom-domain', requireAuth, requireSellerAccess, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const existingTenant = db.tenants.find((t) => t.slug === req.params.slug);
+    if (!existingTenant) {
+      res.status(404).json({ error: 'Seller storefront not found.' });
+      return;
+    }
+
+    if (!PLAN_ENTITLEMENTS[existingTenant.plan].allowCustomDomain) {
+      res.status(403).json({
+        error: 'Custom domain mapping requires the Enterprise plan.',
+      });
+      return;
+    }
+
+    const action = req.body?.action as 'save' | 'verify' | 'clear' | undefined;
+    if (action === 'clear') {
+      let updated: SellerTenant | null = null;
+      updateDb((draft) => {
+        const t = draft.tenants.find((item) => item.slug === req.params.slug);
+        if (!t) return;
+        t.customDomain = {
+          domain: '',
+          status: 'unconfigured',
+          cnameTarget: `${t.slug}.kinamall.com`,
+          verificationRecord: t.customDomain.verificationRecord,
+        };
+        t.updatedAt = new Date().toISOString();
+        updated = t;
+      });
+      res.json({ tenant: updated });
+      return;
+    }
+
+    if (action === 'verify') {
+      if (!existingTenant.customDomain.domain) {
+        res.status(400).json({ error: 'Configure a custom domain before verifying DNS.' });
+        return;
+      }
+      let updated: SellerTenant | null = null;
+      updateDb((draft) => {
+        const t = draft.tenants.find((item) => item.slug === req.params.slug);
+        if (!t) return;
+        t.customDomain.status = 'verified';
+        t.customDomain.verifiedAt = new Date().toISOString();
+        t.updatedAt = new Date().toISOString();
+        updated = t;
+      });
+      res.json({ tenant: updated });
+      return;
+    }
+
+    const check = validateCustomHostname(String(req.body?.domain || ''));
+    if (!check.ok) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+
+    const domainConflict = db.tenants.find(
+      (t) => t.slug !== req.params.slug && t.customDomain.domain.toLowerCase() === check.domain
+    );
+    if (domainConflict) {
+      res.status(409).json({ error: 'This custom domain is already bound to another storefront.' });
+      return;
+    }
+
+    let updated: SellerTenant | null = null;
+    updateDb((draft) => {
+      const t = draft.tenants.find((item) => item.slug === req.params.slug);
+      if (!t) return;
+      t.customDomain = {
+        domain: check.domain,
+        status: 'pending_dns',
+        cnameTarget: `${t.slug}.kinamall.com`,
+        verificationRecord: t.customDomain.verificationRecord,
+      };
+      t.updatedAt = new Date().toISOString();
+      updated = t;
+    });
+    res.json({ tenant: updated });
+  });
+
+  // Seller Product CRUD & Inventory Updates
+  app.post('/api/tenants/:slug/products', requireAuth, requireSellerAccess, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const tenant = db.tenants.find((t) => t.slug === req.params.slug);
+    if (!tenant) {
+      res.status(404).json({ error: 'Seller storefront not found.' });
+      return;
+    }
+
+    const sellerProducts = db.products.filter((p) => p.sellerId === tenant.id);
+    const maxProducts = PLAN_ENTITLEMENTS[tenant.plan].maxProducts;
+    if (sellerProducts.length >= maxProducts) {
+      res.status(403).json({
+        error: `Your ${PLAN_ENTITLEMENTS[tenant.plan].name} plan allows up to ${maxProducts} products.`,
+      });
+      return;
+    }
+
+    const title = sanitizeText(req.body?.title, 80);
+    const marketplaceCategory: MarketplaceCategory =
+      req.body?.marketplaceCategory && VALID_MARKETPLACE_CATEGORIES.has(req.body.marketplaceCategory)
+        ? req.body.marketplaceCategory
+        : tenant.category;
+    const category = sanitizeText(req.body?.category, 40, marketplaceCategory);
+    const price = Number(req.body?.price);
+    const stock = Math.max(0, Math.min(9999, Math.floor(Number(req.body?.stock) || 20)));
+    const unitLabel = sanitizeText(req.body?.unitLabel, 40, 'Standard Unit');
+    const description = sanitizeText(
+      req.body?.description,
+      260,
+      `Fulfilled directly by ${tenant.name} (${tenant.location}).`
+    );
+
+    if (!title || Number.isNaN(price) || price <= 0) {
+      res.status(400).json({ error: 'Valid product title and positive PGK price are required.' });
+      return;
+    }
+
+    const variant =
+      marketplaceCategory === 'Fashion'
+        ? 'fashion'
+        : marketplaceCategory === 'Electronics'
+          ? 'audio'
+          : marketplaceCategory === 'Groceries' || marketplaceCategory === 'Agriculture'
+            ? 'pantry'
+            : 'object';
+
+    const newProduct: Product = {
+      id: `prod-${tenant.slug}-${Date.now().toString(36)}`,
+      sellerId: tenant.id,
+      sellerSlug: tenant.slug,
+      sellerName: tenant.name,
+      title,
+      category,
+      marketplaceCategory,
+      price: Math.round(price * 100) / 100,
+      unitLabel,
+      stock,
+      sku: `${tenant.slug.slice(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
+      featured: true,
+      moderationStatus: 'approved',
+      rating: 5.0,
+      reviewCount: 0,
+      visualVariant: variant,
+      accentHex: tenant.publishedConfig.colors.accent,
+      description,
+      specs: [
+        { label: 'Fulfillment', value: tenant.name },
+        { label: 'Location', value: tenant.location },
+      ],
+    };
+
+    updateDb((draftDb) => {
+      draftDb.products.unshift(newProduct);
+    });
+
+    res.status(201).json({ product: newProduct });
+  });
+
+  app.patch('/api/seller/:slug/products/:productId', requireAuth, requireSellerAccess, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const tenant = db.tenants.find((t) => t.slug === req.params.slug);
+    if (!tenant) {
+      res.status(404).json({ error: 'Seller storefront not found.' });
+      return;
+    }
+
+    let updated: Product | null = null;
+    updateDb((draft) => {
+      const prod = draft.products.find(
+        (p) => p.id === req.params.productId && p.sellerId === tenant.id
+      );
+      if (!prod) return;
+
+      if (typeof req.body?.title === 'string') {
+        prod.title = sanitizeText(req.body.title, 80, prod.title);
+      }
+      if (typeof req.body?.price === 'number' && req.body.price > 0) {
+        prod.price = Math.round(req.body.price * 100) / 100;
+      }
+      if (typeof req.body?.stock === 'number' && req.body.stock >= 0) {
+        prod.stock = Math.min(9999, Math.floor(req.body.stock));
+      }
+      if (typeof req.body?.featured === 'boolean') {
+        prod.featured = req.body.featured;
+      }
+      if (typeof req.body?.description === 'string') {
+        prod.description = sanitizeText(req.body.description, 260, prod.description);
+      }
+      updated = prod;
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: 'Product not found in this storefront.' });
+      return;
+    }
+    res.json({ product: updated });
+  });
+
+  app.delete('/api/seller/:slug/products/:productId', requireAuth, requireSellerAccess, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const tenant = db.tenants.find((t) => t.slug === req.params.slug);
+    if (!tenant) {
+      res.status(404).json({ error: 'Seller storefront not found.' });
+      return;
+    }
+
+    let removed = false;
+    updateDb((draft) => {
+      const before = draft.products.length;
+      draft.products = draft.products.filter(
+        (p) => !(p.id === req.params.productId && p.sellerId === tenant.id)
+      );
+      removed = draft.products.length < before;
+    });
+
+    if (!removed) {
+      res.status(404).json({ error: 'Product not found in this storefront.' });
+      return;
+    }
+    res.json({ deleted: true });
+  });
+
+  app.patch('/api/seller/:slug/orders/:orderId/status', requireAuth, requireSellerAccess, (req: AuthenticatedRequest, res: Response) => {
+    const allowedStatuses = new Set<OrderStatus>(['Confirmed', 'Preparing', 'Dispatched', 'Delivered']);
+    const nextStatus = req.body?.status as OrderStatus;
+    if (!allowedStatuses.has(nextStatus)) {
+      res.status(400).json({ error: 'Invalid order status.' });
+      return;
+    }
+
+    let updatedOrder: Order | null = null;
+    updateDb((draft) => {
+      const tenant = draft.tenants.find((t) => t.slug === req.params.slug);
+      const order = draft.orders.find((o) => o.id === req.params.orderId);
+      if (!tenant || !order || !order.items.some((i) => i.sellerId === tenant.id)) return;
+      order.status = nextStatus;
+      order.trackingHistory.push({
+        status: nextStatus,
+        note: `Updated by ${tenant.name}`,
+        timestamp: new Date().toISOString(),
+      });
+      if (nextStatus === 'Delivered') {
+        const sub = order.sellerSubtotals.find((s) => s.sellerId === tenant.id);
+        if (sub) sub.payoutStatus = 'Settled';
+      }
+      updatedOrder = order;
+    });
+
+    if (!updatedOrder) {
+      res.status(404).json({ error: 'Order not found for this seller.' });
+      return;
+    }
+    res.json({ order: updatedOrder });
+  });
+
+  // ===========================================================================
+  // SHARED MARKETPLACE CATALOG & MULTI-SELLER CHECKOUT
+  // ===========================================================================
+
+  app.get('/api/products', (req: Request, res: Response) => {
+    const db = getDb();
+    const sellerSlug =
+      typeof req.query.sellerSlug === 'string' ? req.query.sellerSlug.trim().toLowerCase() : '';
+    const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const includeUnapproved = req.query.includeAll === 'true';
+
+    let filtered = includeUnapproved
+      ? db.products
+      : db.products.filter((p) => p.moderationStatus === 'approved');
+
+    if (sellerSlug) {
+      filtered = filtered.filter((p) => p.sellerSlug === sellerSlug);
+    }
+    if (category && category !== 'All') {
+      filtered = filtered.filter(
+        (p) =>
+          p.marketplaceCategory.toLowerCase() === category.toLowerCase() ||
+          p.category.toLowerCase() === category.toLowerCase()
+      );
+    }
+    if (q) {
+      filtered = filtered.filter(
+        (p) =>
+          p.title.toLowerCase().includes(q) ||
+          p.category.toLowerCase().includes(q) ||
+          p.marketplaceCategory.toLowerCase().includes(q) ||
+          p.sellerName.toLowerCase().includes(q) ||
+          p.description.toLowerCase().includes(q)
+      );
+    }
+
+    res.json({ products: filtered });
+  });
+
+  app.get('/api/orders', (req: Request, res: Response) => {
+    const db = getDb();
+    const sellerSlug =
+      typeof req.query.sellerSlug === 'string' ? req.query.sellerSlug.trim().toLowerCase() : '';
+    const orders = sellerSlug
+      ? db.orders.filter((o) => o.items.some((i) => i.sellerSlug === sellerSlug))
+      : db.orders;
+    res.json({ orders });
+  });
+
+  app.post('/api/orders', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
+    const body = req.body as {
+      customer?: {
+        fullName?: string;
+        email?: string;
+        phone?: string;
+        address?: string;
+        city?: string;
+        postalCode?: string;
+        paymentMethod?: 'card' | 'mobile_money' | 'cod';
+      };
+      items?: Array<{ productId?: string; quantity?: number }>;
+    };
+
+    const fullName = sanitizeText(body.customer?.fullName, 80);
+    const email = sanitizeText(body.customer?.email, 90);
+    const phone = sanitizeText(body.customer?.phone, 30);
+    const address = sanitizeText(body.customer?.address, 140);
+    const city = sanitizeText(body.customer?.city, 60);
+    const postalCode = sanitizeText(body.customer?.postalCode, 20);
+    const paymentMethod =
+      body.customer?.paymentMethod === 'cod'
+        ? 'cod'
+        : body.customer?.paymentMethod === 'mobile_money'
+          ? 'mobile_money'
+          : 'card';
+
+    if (!fullName || !email || !address || !Array.isArray(body.items) || body.items.length === 0) {
+      res.status(400).json({ error: 'Customer shipping details and at least one cart item are required.' });
+      return;
+    }
+
+    const db = getDb();
+    const orderItems: OrderItem[] = [];
+    const sellerMap = new Map<string, SellerOrderSubtotal>();
+
+    for (const reqItem of body.items) {
+      const product = db.products.find((p) => p.id === reqItem.productId);
+      const qty = Math.max(1, Math.min(50, Math.floor(Number(reqItem.quantity) || 1)));
+      if (!product) {
+        res.status(400).json({ error: 'One or more products in your cart could not be found.' });
+        return;
+      }
+      if (product.stock < qty) {
+        res.status(409).json({ error: `Insufficient stock for ${product.title}.` });
+        return;
+      }
+
+      orderItems.push({
+        productId: product.id,
+        sellerId: product.sellerId,
+        sellerSlug: product.sellerSlug,
+        sellerName: product.sellerName,
+        title: product.title,
+        price: product.price,
+        quantity: qty,
+      });
+
+      const existingSub = sellerMap.get(product.sellerId);
+      if (existingSub) {
+        existingSub.subtotal += product.price * qty;
+      } else {
+        sellerMap.set(product.sellerId, {
+          sellerId: product.sellerId,
+          sellerSlug: product.sellerSlug,
+          sellerName: product.sellerName,
+          subtotal: product.price * qty,
+          payoutStatus: 'Pending',
+        });
+      }
+    }
+
+    const totalAmount = orderItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
+    const now = new Date().toISOString();
+    const order: Order = {
+      id: `ord-${Date.now().toString(36)}`,
+      orderNumber: `KM-${Math.floor(1050 + Math.random() * 8900)}`,
+      customerId: req.auth?.userId,
+      customer: {
+        fullName,
+        email,
+        phone: phone || 'Not provided',
+        address,
+        city: city || 'Port Moresby',
+        postalCode: postalCode || '121',
+        paymentMethod,
+      },
+      items: orderItems,
+      sellerSubtotals: Array.from(sellerMap.values()),
+      totalAmount: Math.round(totalAmount * 100) / 100,
+      status: 'Confirmed',
+      trackingHistory: [
+        {
+          status: 'Confirmed',
+          note: 'Order placed via KinaMall unified checkout.',
+          timestamp: now,
+        },
+      ],
+      createdAt: now,
+    };
+
+    updateDb((draftDb) => {
+      for (const item of orderItems) {
+        const prod = draftDb.products.find((p) => p.id === item.productId);
+        if (prod) {
+          prod.stock = Math.max(0, prod.stock - item.quantity);
+        }
+      }
+      draftDb.orders.unshift(order);
+    });
+
+    res.status(201).json({ order });
+  });
+
+  // ===========================================================================
+  // PLATFORM ADMINISTRATION (SERVER-SIDE ADMIN AUTH + BOOTSTRAP)
+  // ===========================================================================
+
+  app.get('/api/admin/auth-status', (_req: Request, res: Response) => {
+    const db = getDb();
+    const envPasscode = (process.env.KINAMALL_ADMIN_PASSCODE || '').trim();
+    const configured = Boolean(envPasscode) || Boolean(db.adminCredentialHash);
+    res.json({
+      configured,
+      needsBootstrap: !configured,
+    });
+  });
+
+  app.post('/api/admin/bootstrap', (req: Request, res: Response) => {
+    const envPasscode = (process.env.KINAMALL_ADMIN_PASSCODE || '').trim();
+    const db = getDb();
+    if (envPasscode || db.adminCredentialHash) {
+      res.status(409).json({ error: 'Admin access is already configured. Please sign in.' });
+      return;
+    }
+
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+    if (passcode.length < 6) {
+      res.status(400).json({ error: 'Choose an admin passcode of at least 6 characters.' });
+      return;
+    }
+
+    updateDb((draft) => {
+      draft.adminCredentialHash = hashPassword(passcode);
+    });
+
+    const token = signSessionToken({
+      userId: 'admin-root',
+      email: 'admin@kinamall.com',
+      role: 'admin',
+    });
+
+    res.status(201).json({ token });
+  });
+
+  app.post('/api/admin/login', (req: Request, res: Response) => {
+    const envPasscode = (process.env.KINAMALL_ADMIN_PASSCODE || '').trim();
+    const db = getDb();
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+
+    if (!passcode) {
+      res.status(400).json({ error: 'Admin passcode is required.' });
+      return;
+    }
+
+    const valid = envPasscode
+      ? timingSafeEqualStrings(passcode, envPasscode)
+      : db.adminCredentialHash
+        ? verifyPassword(passcode, db.adminCredentialHash)
+        : false;
+
+    if (!valid) {
+      res.status(401).json({ error: 'Invalid administrator passcode.' });
+      return;
+    }
+
+    const token = signSessionToken({
+      userId: 'admin-root',
+      email: 'admin@kinamall.com',
+      role: 'admin',
+    });
+
+    res.json({ token });
+  });
+
+  app.get('/api/admin/overview', requireAuth, requireRole('admin'), (_req: Request, res: Response) => {
+    const db = getDb();
+    const gmvPgk = db.orders.reduce((sum, o) => sum + o.totalAmount, 0);
+    const categoryStats = MARKETPLACE_CATEGORIES.map((cat) => ({
+      category: cat.id,
+      productCount: db.products.filter((p) => p.marketplaceCategory === cat.id).length,
+      sellerCount: db.tenants.filter((t) => t.category === cat.id).length,
+    }));
+
+    res.json({
+      metrics: {
+        gmvPgk: Math.round(gmvPgk * 100) / 100,
+        sellerCount: db.tenants.length,
+        activeSellerCount: db.tenants.filter((t) => t.status === 'active').length,
+        customerCount: db.users.filter((u) => u.role === 'customer').length,
+        productCount: db.products.length,
+        orderCount: db.orders.length,
+        flaggedProductCount: db.products.filter((p) => p.moderationStatus !== 'approved').length,
+      },
+      categoryStats,
+      sellers: db.tenants,
+      customers: db.users.map(toPublicUser),
+      products: db.products,
+      orders: db.orders,
+      platformConfig: db.platformConfig,
+    });
+  });
+
+  app.patch('/api/admin/sellers/:slug', requireAuth, requireRole('admin'), (req: Request, res: Response) => {
+    let updated: SellerTenant | null = null;
+    updateDb((draft) => {
+      const tenant = draft.tenants.find((t) => t.slug === req.params.slug);
+      if (!tenant) return;
+      if (req.body?.status === 'active' || req.body?.status === 'suspended') {
+        tenant.status = req.body.status;
+      }
+      if (req.body?.plan && req.body.plan in PLAN_ENTITLEMENTS) {
+        tenant.plan = req.body.plan;
+      }
+      tenant.updatedAt = new Date().toISOString();
+      updated = tenant;
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Seller not found.' });
+      return;
+    }
+    res.json({ tenant: updated });
+  });
+
+  app.patch('/api/admin/customers/:userId', requireAuth, requireRole('admin'), (req: Request, res: Response) => {
+    let updated: PublicUser | null = null;
+    updateDb((draft) => {
+      const user = draft.users.find((u) => u.id === req.params.userId);
+      if (!user) return;
+      if (req.body?.status === 'active' || req.body?.status === 'suspended') {
+        user.status = req.body.status;
+      }
+      updated = toPublicUser(user);
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Customer not found.' });
+      return;
+    }
+    res.json({ user: updated });
+  });
+
+  app.patch('/api/admin/products/:productId/moderation', requireAuth, requireRole('admin'), (req: Request, res: Response) => {
+    const status = req.body?.moderationStatus as Product['moderationStatus'];
+    if (status !== 'approved' && status !== 'pending' && status !== 'flagged') {
+      res.status(400).json({ error: 'Invalid moderation status.' });
+      return;
+    }
+    let updated: Product | null = null;
+    updateDb((draft) => {
+      const p = draft.products.find((item) => item.id === req.params.productId);
+      if (!p) return;
+      p.moderationStatus = status;
+      updated = p;
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Product not found.' });
+      return;
+    }
+    res.json({ product: updated });
+  });
+
+  app.patch('/api/admin/orders/:orderId', requireAuth, requireRole('admin'), (req: Request, res: Response) => {
+    const allowed = new Set<OrderStatus>(['Confirmed', 'Preparing', 'Dispatched', 'Delivered']);
+    const nextStatus = req.body?.status as OrderStatus;
+    if (!allowed.has(nextStatus)) {
+      res.status(400).json({ error: 'Invalid order status.' });
+      return;
+    }
+    let updated: Order | null = null;
+    updateDb((draft) => {
+      const order = draft.orders.find((o) => o.id === req.params.orderId);
+      if (!order) return;
+      order.status = nextStatus;
+      order.trackingHistory.push({
+        status: nextStatus,
+        note: 'Updated by KinaMall Platform Administration',
+        timestamp: new Date().toISOString(),
+      });
+      updated = order;
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    res.json({ order: updated });
+  });
+
+  app.patch('/api/admin/config', requireAuth, requireRole('admin'), (req: Request, res: Response) => {
+    let updatedConfig = getDb().platformConfig;
+    updateDb((draft) => {
+      if (typeof req.body?.commissionRatePct === 'number') {
+        draft.platformConfig.commissionRatePct = Math.max(0, Math.min(30, req.body.commissionRatePct));
+      }
+      if (typeof req.body?.freeDeliveryThresholdPgk === 'number') {
+        draft.platformConfig.freeDeliveryThresholdPgk = Math.max(0, req.body.freeDeliveryThresholdPgk);
+      }
+      if (typeof req.body?.allowNewSellerRegistration === 'boolean') {
+        draft.platformConfig.allowNewSellerRegistration = req.body.allowNewSellerRegistration;
+      }
+      if (typeof req.body?.featuredHeadline === 'string') {
+        draft.platformConfig.featuredHeadline = sanitizeText(
+          req.body.featuredHeadline,
+          80,
+          draft.platformConfig.featuredHeadline
+        );
+      }
+      updatedConfig = draft.platformConfig;
+    });
+    res.json({ platformConfig: updatedConfig });
+  });
+
+  // ===========================================================================
+  // DYNAMIC PER-TENANT PWA MANIFEST
+  // ===========================================================================
+
+  app.get('/api/tenants/:slug/manifest.webmanifest', (req: Request, res: Response) => {
+    const db = getDb();
+    const tenant = db.tenants.find((t) => t.slug === req.params.slug);
+    if (!tenant) {
+      res.status(404).json({ error: 'Storefront not found.' });
+      return;
+    }
+
+    const shortName = tenant.name.replace(/\s+/g, ' ').trim().slice(0, 12);
+    const manifest = {
+      id: `/?store=${tenant.slug}`,
+      name: `${tenant.name} — KinaMall`,
+      short_name: shortName,
+      description: tenant.publishedConfig.tagline,
+      start_url: `/?store=${tenant.slug}`,
+      scope: '/',
+      display: 'standalone',
+      theme_color: tenant.publishedConfig.colors.accent,
+      background_color: tenant.publishedConfig.colors.background,
+      icons: [
+        { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        {
+          src: '/pwa-maskable-512x512.png',
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'maskable',
+        },
+      ],
+    };
+
+    res.setHeader('Content-Type', 'application/manifest+json');
+    res.json(manifest);
+  });
+
+  if (!isProduction) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req: Request, res: Response) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`KinaMall multi-tenant server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start KinaMall server:', err);
+  process.exit(1);
+});

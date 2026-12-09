@@ -1,0 +1,1300 @@
+{
+  "tenants": [
+    {
+      "id": "seller-harbor",
+      "slug": "harbor-goods",
+      "name": "Harbor Goods",
+      "category": "More",
+      "plan": "starter",
+      "description": "Independent coastal homeware and daily carry workshop operating on the Standard KinaMall storefront.",
+      "businessInfo": {
+        "email": "hello@harborgoods.example",
+        "phone": "+1 (415) 555-0148",
+        "address": "412 Embarcadero Pier 24, San Francisco, CA",
+        "hours": "Mon–Sat · 9:00 AM – 6:00 PM PT",
+        "fulfillmentNote": "Dispatches within 24 hours from San Francisco warehouse."
+      },
+      "publishedConfig": {
+        "themeId": "standard-kinamall",
+        "brandMarkText": "HG",
+        "logoImageUrl": "",
+        "tagline": "Everyday utility ceramics, home objects, and durable carry essentials.",
+        "colors": {
+          "primary": "#0F172A",
+          "accent": "#0F766E",
+          "background": "#FFFFFF",
+          "surface": "#F8FAFC",
+          "text": "#0F172A"
+        },
+        "fontPair": "jakarta-dm",
+        "hero": {
+          "headline": "Functional Objects for Calm Spaces",
+          "subheadline": "Small-batch stoneware, brushed brass desk pieces, and waxed canvas goods built to age gracefully.",
+          "ctaLabel": "Browse Catalogue",
+          "bannerImageUrl": "/src/assets/images/product_ceramic_vessel_1796656860966.jpg",
+          "layout": "split"
+        },
+        "productLayout": "grid-3",
+        "sections": [
+          {
+            "key": "hero",
+            "title": "Hero Showcase",
+            "visible": true
+          },
+          {
+            "key": "featured_products",
+            "title": "Product Catalogue",
+            "visible": true
+          },
+          {
+            "key": "category_spotlight",
+            "title": "Shop by Category",
+            "visible": true
+          },
+          {
+            "key": "brand_story",
+            "title": "Our Craft & Standards",
+            "visible": true
+          },
+          {
+            "key": "business_info",
+            "title": "Business & Fulfillment Info",
+            "visible": true
+          }
+        ],
+        "navigation": [
+          {
+            "id": "nav-catalog",
+            "label": "Catalogue",
+            "target": "#catalogue",
+            "visible": true
+          },
+          {
+            "id": "nav-categories",
+            "label": "Categories",
+            "target": "#categories",
+            "visible": true
+          },
+          {
+            "id": "nav-story",
+            "label": "About",
+            "target": "#story",
+            "visible": true
+          },
+          {
+            "id": "nav-info",
+            "label": "Store Info",
+            "target": "#business-info",
+            "visible": true
+          }
+        ],
+        "contentPages": [
+          {
+            "id": "page-about",
+            "slug": "about",
+            "title": "About Harbor Goods",
+            "subtitle": "Independent craftsmanship powered by KinaMall Commerce",
+            "body": "Harbor Goods operates as an independent storefront within the KinaMall ecosystem, combining direct seller curation with verified fulfillment and buyer protection.",
+            "visible": true
+          },
+          {
+            "id": "page-shipping",
+            "slug": "shipping",
+            "title": "Shipping & Returns",
+            "subtitle": "Transparent dispatch timelines and 14-day returns",
+            "body": "Orders placed before 2:00 PM local time dispatch the same business day. All purchases are covered by KinaMall unified checkout and order tracking.",
+            "visible": true
+          }
+        ],
+        "announcementText": "Official Harbor Goods Storefront · Direct Seller Fulfillment",
+        "storyTitle": "Inside Harbor Goods",
+        "storyBody": "Harbor Goods brings small-batch production and reliable direct-to-buyer service together on KinaMall."
+      },
+      "draftConfig": {
+        "themeId": "standard-kinamall",
+        "brandMarkText": "HG",
+        "logoImageUrl": "",
+        "tagline": "Everyday utility ceramics, home objects, and durable carry essentials.",
+        "colors": {
+          "primary": "#0F172A",
+          "accent": "#0F766E",
+          "background": "#FFFFFF",
+          "surface": "#F8FAFC",
+          "text": "#0F172A"
+        },
+        "fontPair": "jakarta-dm",
+        "hero": {
+          "headline": "Functional Objects for Calm Spaces",
+          "subheadline": "Small-batch stoneware, brushed brass desk pieces, and waxed canvas goods built to age gracefully.",
+          "ctaLabel": "Browse Catalogue",
+          "bannerImageUrl": "/src/assets/images/product_ceramic_vessel_1796656860966.jpg",
+          "layout": "split"
+        },
+        "productLayout": "grid-3",
+        "sections": [
+          {
+            "key": "hero",
+            "title": "Hero Showcase",
+            "visible": true
+          },
+          {
+            "key": "featured_products",
+            "title": "Product Catalogue",
+            "visible": true
+          },
+          {
+            "key": "category_spotlight",
+            "title": "Shop by Category",
+            "visible": true
+          },
+          {
+            "key": "brand_story",
+            "title": "Our Craft & Standards",
+            "visible": true
+          },
+          {
+            "key": "business_info",
+            "title": "Business & Fulfillment Info",
+            "visible": true
+          }
+        ],
+        "navigation": [
+          {
+            "id": "nav-catalog",
+            "label": "Catalogue",
+            "target": "#catalogue",
+            "visible": true
+          },
+          {
+            "id": "nav-categories",
+            "label": "Categories",
+            "target": "#categories",
+            "visible": true
+          },
+          {
+            "id": "nav-story",
+            "label": "About",
+            "target": "#story",
+            "visible": true
+          },
+          {
+            "id": "nav-info",
+            "label": "Store Info",
+            "target": "#business-info",
+            "visible": true
+          }
+        ],
+        "contentPages": [
+          {
+            "id": "page-about",
+            "slug": "about",
+            "title": "About Harbor Goods",
+            "subtitle": "Independent craftsmanship powered by KinaMall Commerce",
+            "body": "Harbor Goods operates as an independent storefront within the KinaMall ecosystem, combining direct seller curation with verified fulfillment and buyer protection.",
+            "visible": true
+          },
+          {
+            "id": "page-shipping",
+            "slug": "shipping",
+            "title": "Shipping & Returns",
+            "subtitle": "Transparent dispatch timelines and 14-day returns",
+            "body": "Orders placed before 2:00 PM local time dispatch the same business day. All purchases are covered by KinaMall unified checkout and order tracking.",
+            "visible": true
+          }
+        ],
+        "announcementText": "Official Harbor Goods Storefront · Direct Seller Fulfillment",
+        "storyTitle": "Inside Harbor Goods",
+        "storyBody": "Harbor Goods brings small-batch production and reliable direct-to-buyer service together on KinaMall."
+      },
+      "hasUnpublishedChanges": false,
+      "customDomain": {
+        "domain": "",
+        "status": "unconfigured",
+        "cnameTarget": "harbor-goods.kinamall.com",
+        "verificationRecord": "kinamall-verify=hg9184a2"
+      },
+      "createdAt": "2026-12-07T15:26:10.918Z",
+      "updatedAt": "2026-12-07T15:26:10.918Z",
+      "location": "Port Moresby, NCD",
+      "status": "active"
+    },
+    {
+      "id": "seller-kora",
+      "slug": "kora-atelier",
+      "name": "Kora Atelier",
+      "category": "Fashion",
+      "plan": "growth",
+      "description": "Independent ready-to-wear and heritage leather studio featuring bespoke editorial storefront styling.",
+      "businessInfo": {
+        "email": "concierge@koraatelier.example",
+        "phone": "+1 (212) 555-0192",
+        "address": "88 Mercer Street, Suite 3B, New York, NY",
+        "hours": "Tue–Sun · 11:00 AM – 7:00 PM ET",
+        "fulfillmentNote": "Garments ship in breathable cotton garment bags with tracked courier."
+      },
+      "publishedConfig": {
+        "themeId": "theme-fashion",
+        "brandMarkText": "KA",
+        "logoImageUrl": "",
+        "tagline": "Architectural linen tailoring and vegetable-tanned leather goods.",
+        "colors": {
+          "primary": "#1C1917",
+          "accent": "#9A3412",
+          "background": "#FAF9F6",
+          "surface": "#F2EFE9",
+          "text": "#1C1917"
+        },
+        "fontPair": "playfair-dm",
+        "hero": {
+          "headline": "Autumn Linen & Bridle Leather",
+          "subheadline": "Unstructured tailoring cut in breathable Belgian flax alongside hand-stitched full-grain weekender bags.",
+          "ctaLabel": "Explore Lookbook",
+          "bannerImageUrl": "/src/assets/images/store_fashion_atelier_1796656860360.jpg",
+          "layout": "split"
+        },
+        "productLayout": "editorial-2",
+        "sections": [
+          {
+            "key": "hero",
+            "title": "Hero Showcase",
+            "visible": true
+          },
+          {
+            "key": "featured_products",
+            "title": "Product Catalogue",
+            "visible": true
+          },
+          {
+            "key": "category_spotlight",
+            "title": "Shop by Category",
+            "visible": true
+          },
+          {
+            "key": "brand_story",
+            "title": "Our Craft & Standards",
+            "visible": true
+          },
+          {
+            "key": "business_info",
+            "title": "Business & Fulfillment Info",
+            "visible": true
+          }
+        ],
+        "navigation": [
+          {
+            "id": "nav-catalog",
+            "label": "Catalogue",
+            "target": "#catalogue",
+            "visible": true
+          },
+          {
+            "id": "nav-categories",
+            "label": "Categories",
+            "target": "#categories",
+            "visible": true
+          },
+          {
+            "id": "nav-story",
+            "label": "About",
+            "target": "#story",
+            "visible": true
+          },
+          {
+            "id": "nav-info",
+            "label": "Store Info",
+            "target": "#business-info",
+            "visible": true
+          }
+        ],
+        "contentPages": [
+          {
+            "id": "page-about",
+            "slug": "about",
+            "title": "About Kora Atelier",
+            "subtitle": "Independent craftsmanship powered by KinaMall Commerce",
+            "body": "Kora Atelier operates as an independent storefront within the KinaMall ecosystem, combining direct seller curation with verified fulfillment and buyer protection.",
+            "visible": true
+          },
+          {
+            "id": "page-shipping",
+            "slug": "shipping",
+            "title": "Shipping & Returns",
+            "subtitle": "Transparent dispatch timelines and 14-day returns",
+            "body": "Orders placed before 2:00 PM local time dispatch the same business day. All purchases are covered by KinaMall unified checkout and order tracking.",
+            "visible": true
+          }
+        ],
+        "announcementText": "Autumn/Winter Capsule · Complimentary Express Shipping Over $180",
+        "storyTitle": "Tailored in Small Editions",
+        "storyBody": "Every Kora Atelier piece is cut and finished in numbered runs of fifty, pairing natural fibers with solid cast-brass hardware."
+      },
+      "draftConfig": {
+        "themeId": "theme-fashion",
+        "brandMarkText": "KA",
+        "logoImageUrl": "",
+        "tagline": "Architectural linen tailoring and vegetable-tanned leather goods.",
+        "colors": {
+          "primary": "#1C1917",
+          "accent": "#9A3412",
+          "background": "#FAF9F6",
+          "surface": "#F2EFE9",
+          "text": "#1C1917"
+        },
+        "fontPair": "playfair-dm",
+        "hero": {
+          "headline": "Autumn Linen & Bridle Leather",
+          "subheadline": "Unstructured tailoring cut in breathable Belgian flax alongside hand-stitched full-grain weekender bags.",
+          "ctaLabel": "Explore Lookbook",
+          "bannerImageUrl": "/src/assets/images/store_fashion_atelier_1796656860360.jpg",
+          "layout": "split"
+        },
+        "productLayout": "editorial-2",
+        "sections": [
+          {
+            "key": "hero",
+            "title": "Hero Showcase",
+            "visible": true
+          },
+          {
+            "key": "featured_products",
+            "title": "Product Catalogue",
+            "visible": true
+          },
+          {
+            "key": "category_spotlight",
+            "title": "Shop by Category",
+            "visible": true
+          },
+          {
+            "key": "brand_story",
+            "title": "Our Craft & Standards",
+            "visible": true
+          },
+          {
+            "key": "business_info",
+            "title": "Business & Fulfillment Info",
+            "visible": true
+          }
+        ],
+        "navigation": [
+          {
+            "id": "nav-catalog",
+            "label": "Catalogue",
+            "target": "#catalogue",
+            "visible": true
+          },
+          {
+            "id": "nav-categories",
+            "label": "Categories",
+            "target": "#categories",
+            "visible": true
+          },
+          {
+            "id": "nav-story",
+            "label": "About",
+            "target": "#story",
+            "visible": true
+          },
+          {
+            "id": "nav-info",
+            "label": "Store Info",
+            "target": "#business-info",
+            "visible": true
+          }
+        ],
+        "contentPages": [
+          {
+            "id": "page-about",
+            "slug": "about",
+            "title": "About Kora Atelier",
+            "subtitle": "Independent craftsmanship powered by KinaMall Commerce",
+            "body": "Kora Atelier operates as an independent storefront within the KinaMall ecosystem, combining direct seller curation with verified fulfillment and buyer protection.",
+            "visible": true
+          },
+          {
+            "id": "page-shipping",
+            "slug": "shipping",
+            "title": "Shipping & Returns",
+            "subtitle": "Transparent dispatch timelines and 14-day returns",
+            "body": "Orders placed before 2:00 PM local time dispatch the same business day. All purchases are covered by KinaMall unified checkout and order tracking.",
+            "visible": true
+          }
+        ],
+        "announcementText": "Autumn/Winter Capsule · Complimentary Express Shipping Over $180",
+        "storyTitle": "Tailored in Small Editions",
+        "storyBody": "Every Kora Atelier piece is cut and finished in numbered runs of fifty, pairing natural fibers with solid cast-brass hardware."
+      },
+      "hasUnpublishedChanges": false,
+      "customDomain": {
+        "domain": "",
+        "status": "unconfigured",
+        "cnameTarget": "kora-atelier.kinamall.com",
+        "verificationRecord": "kinamall-verify=ka4402b9"
+      },
+      "createdAt": "2026-12-07T15:26:10.918Z",
+      "updatedAt": "2026-12-07T15:26:10.918Z",
+      "location": "Port Moresby, NCD",
+      "status": "active"
+    },
+    {
+      "id": "seller-voltlab",
+      "slug": "voltlab",
+      "name": "VoltLab Audio",
+      "category": "Electronics",
+      "plan": "enterprise",
+      "description": "Precision acoustic engineering shop running Enterprise custom layouts, technical spec cards, and custom domain mapping.",
+      "businessInfo": {
+        "email": "support@voltlab.example",
+        "phone": "+1 (503) 555-0174",
+        "address": "1420 NW Flanders St, Portland, OR",
+        "hours": "Mon–Fri · 8:30 AM – 5:30 PM PT",
+        "fulfillmentNote": "Insured air shipping with calibration certificate included."
+      },
+      "publishedConfig": {
+        "themeId": "theme-electronics",
+        "brandMarkText": "VL",
+        "logoImageUrl": "",
+        "tagline": "Reference-grade studio headphones, desktop DACs, and acoustic hardware.",
+        "colors": {
+          "primary": "#38BDF8",
+          "accent": "#0284C7",
+          "background": "#0B1120",
+          "surface": "#111827",
+          "text": "#F8FAFC"
+        },
+        "fontPair": "outfit-public",
+        "hero": {
+          "headline": "Zero-Coloration Reference Acoustics",
+          "subheadline": "CNC-machined 6061 aluminum transducers and balanced Class-A desktop amplification engineered for critical listening.",
+          "ctaLabel": "View Hardware",
+          "bannerImageUrl": "/src/assets/images/store_electronics_audio_1796656860516.jpg",
+          "layout": "full-bleed"
+        },
+        "productLayout": "compact-4",
+        "sections": [
+          {
+            "key": "hero",
+            "title": "Hero Showcase",
+            "visible": true
+          },
+          {
+            "key": "featured_products",
+            "title": "Product Catalogue",
+            "visible": true
+          },
+          {
+            "key": "category_spotlight",
+            "title": "Shop by Category",
+            "visible": true
+          },
+          {
+            "key": "brand_story",
+            "title": "Our Craft & Standards",
+            "visible": true
+          },
+          {
+            "key": "business_info",
+            "title": "Business & Fulfillment Info",
+            "visible": true
+          }
+        ],
+        "navigation": [
+          {
+            "id": "nav-catalog",
+            "label": "Hardware",
+            "target": "#catalogue",
+            "visible": true
+          },
+          {
+            "id": "nav-categories",
+            "label": "Series",
+            "target": "#categories",
+            "visible": true
+          },
+          {
+            "id": "nav-story",
+            "label": "Engineering",
+            "target": "#story",
+            "visible": true
+          },
+          {
+            "id": "nav-page-specs",
+            "label": "Warranty",
+            "target": "/page/warranty",
+            "visible": true
+          }
+        ],
+        "contentPages": [
+          {
+            "id": "page-warranty",
+            "slug": "warranty",
+            "title": "5-Year Hardware Warranty",
+            "subtitle": "Modular repairability and calibrated transducer matching",
+            "body": "Every VoltLab Audio transducer and amplifier carries a 5-year transferable warranty. Replacement earpads, headband yokes, and balanced cables remain stocked for 10 years.",
+            "visible": true
+          },
+          {
+            "id": "page-about",
+            "slug": "about",
+            "title": "Acoustic Lab",
+            "subtitle": "Designed and calibrated in Portland, Oregon",
+            "body": "VoltLab instruments are individually swept in our anechoic chamber prior to serialization, with frequency-response plots enclosed in every flight case.",
+            "visible": true
+          }
+        ],
+        "announcementText": "DAC-1 Mk II Now Shipping · 5-Year Direct Manufacturer Warranty",
+        "storyTitle": "Machined Tolerances, Measured Response",
+        "storyBody": "Built without proprietary glue or sealed batteries. Every chassis fastener uses standard Torx hardware for lifetime serviceability."
+      },
+      "draftConfig": {
+        "themeId": "theme-electronics",
+        "brandMarkText": "VL",
+        "logoImageUrl": "",
+        "tagline": "Reference-grade studio headphones, desktop DACs, and acoustic hardware.",
+        "colors": {
+          "primary": "#38BDF8",
+          "accent": "#0284C7",
+          "background": "#0B1120",
+          "surface": "#111827",
+          "text": "#F8FAFC"
+        },
+        "fontPair": "outfit-public",
+        "hero": {
+          "headline": "Zero-Coloration Reference Acoustics",
+          "subheadline": "CNC-machined 6061 aluminum transducers and balanced Class-A desktop amplification engineered for critical listening.",
+          "ctaLabel": "View Hardware",
+          "bannerImageUrl": "/src/assets/images/store_electronics_audio_1796656860516.jpg",
+          "layout": "full-bleed"
+        },
+        "productLayout": "compact-4",
+        "sections": [
+          {
+            "key": "hero",
+            "title": "Hero Showcase",
+            "visible": true
+          },
+          {
+            "key": "featured_products",
+            "title": "Product Catalogue",
+            "visible": true
+          },
+          {
+            "key": "category_spotlight",
+            "title": "Shop by Category",
+            "visible": true
+          },
+          {
+            "key": "brand_story",
+            "title": "Our Craft & Standards",
+            "visible": true
+          },
+          {
+            "key": "business_info",
+            "title": "Business & Fulfillment Info",
+            "visible": true
+          }
+        ],
+        "navigation": [
+          {
+            "id": "nav-catalog",
+            "label": "Hardware",
+            "target": "#catalogue",
+            "visible": true
+          },
+          {
+            "id": "nav-categories",
+            "label": "Series",
+            "target": "#categories",
+            "visible": true
+          },
+          {
+            "id": "nav-story",
+            "label": "Engineering",
+            "target": "#story",
+            "visible": true
+          },
+          {
+            "id": "nav-page-specs",
+            "label": "Warranty",
+            "target": "/page/warranty",
+            "visible": true
+          }
+        ],
+        "contentPages": [
+          {
+            "id": "page-warranty",
+            "slug": "warranty",
+            "title": "5-Year Hardware Warranty",
+            "subtitle": "Modular repairability and calibrated transducer matching",
+            "body": "Every VoltLab Audio transducer and amplifier carries a 5-year transferable warranty. Replacement earpads, headband yokes, and balanced cables remain stocked for 10 years.",
+            "visible": true
+          },
+          {
+            "id": "page-about",
+            "slug": "about",
+            "title": "Acoustic Lab",
+            "subtitle": "Designed and calibrated in Portland, Oregon",
+            "body": "VoltLab instruments are individually swept in our anechoic chamber prior to serialization, with frequency-response plots enclosed in every flight case.",
+            "visible": true
+          }
+        ],
+        "announcementText": "DAC-1 Mk II Now Shipping · 5-Year Direct Manufacturer Warranty",
+        "storyTitle": "Machined Tolerances, Measured Response",
+        "storyBody": "Built without proprietary glue or sealed batteries. Every chassis fastener uses standard Torx hardware for lifetime serviceability."
+      },
+      "hasUnpublishedChanges": false,
+      "customDomain": {
+        "domain": "shop.voltlab.audio",
+        "status": "verified",
+        "cnameTarget": "voltlab.kinamall.com",
+        "verificationRecord": "kinamall-verify=vl8831c1",
+        "verifiedAt": "2026-12-07T15:26:10.918Z"
+      },
+      "createdAt": "2026-12-07T15:26:10.918Z",
+      "updatedAt": "2026-12-07T15:26:10.918Z",
+      "location": "Port Moresby, NCD",
+      "status": "active"
+    },
+    {
+      "id": "seller-verdant",
+      "slug": "verdant-market",
+      "name": "Verdant Market",
+      "category": "Groceries",
+      "plan": "enterprise",
+      "description": "Regional farm-to-pantry grocer with chilled dispatch windows and custom delivery schedules.",
+      "businessInfo": {
+        "email": "pantry@verdantmarket.example",
+        "phone": "+1 (510) 555-0133",
+        "address": "925 Ashby Avenue, Berkeley, CA",
+        "hours": "Daily · 7:00 AM – 8:00 PM PT",
+        "fulfillmentNote": "Chilled local courier + nationwide dry pantry parcel shipping."
+      },
+      "publishedConfig": {
+        "themeId": "theme-groceries",
+        "brandMarkText": "VM",
+        "logoImageUrl": "",
+        "tagline": "Single-estate pantry staples, cold-pressed oils, and morning sourdough.",
+        "colors": {
+          "primary": "#14532D",
+          "accent": "#15803D",
+          "background": "#FCFDFC",
+          "surface": "#F0F7F1",
+          "text": "#14261C"
+        },
+        "fontPair": "bricolage-jakarta",
+        "hero": {
+          "headline": "Peak-Harvest Pantry & Cold-Pressed Oils",
+          "subheadline": "Direct-farm seasonal produce boxes, stone-milled grains, and first-press Arbequina olive oil delivered chilled.",
+          "ctaLabel": "Shop Fresh Aisles",
+          "bannerImageUrl": "/src/assets/images/store_groceries_harvest_1796656861250.jpg",
+          "layout": "split"
+        },
+        "productLayout": "grid-3",
+        "sections": [
+          {
+            "key": "hero",
+            "title": "Hero Showcase",
+            "visible": true
+          },
+          {
+            "key": "featured_products",
+            "title": "Product Catalogue",
+            "visible": true
+          },
+          {
+            "key": "category_spotlight",
+            "title": "Shop by Category",
+            "visible": true
+          },
+          {
+            "key": "brand_story",
+            "title": "Our Craft & Standards",
+            "visible": true
+          },
+          {
+            "key": "business_info",
+            "title": "Business & Fulfillment Info",
+            "visible": true
+          }
+        ],
+        "navigation": [
+          {
+            "id": "nav-catalog",
+            "label": "Pantry",
+            "target": "#catalogue",
+            "visible": true
+          },
+          {
+            "id": "nav-categories",
+            "label": "Aisles",
+            "target": "#categories",
+            "visible": true
+          },
+          {
+            "id": "nav-story",
+            "label": "Growers",
+            "target": "#story",
+            "visible": true
+          },
+          {
+            "id": "nav-delivery",
+            "label": "Delivery",
+            "target": "/page/delivery",
+            "visible": true
+          }
+        ],
+        "contentPages": [
+          {
+            "id": "page-delivery",
+            "slug": "delivery",
+            "title": "Chilled Morning Delivery",
+            "subtitle": "Zero-waste insulated crates returned on your next order",
+            "body": "Orders placed before 8:00 PM arrive the next morning between 6:30 AM and 9:30 AM in returnable insulated totes.",
+            "visible": true
+          }
+        ],
+        "announcementText": "Harvest Week 49 · Same-Day Cold Chain Dispatch Before 2 PM",
+        "storyTitle": "Traceable to 18 Partner Farms",
+        "storyBody": "Every jar, loaf, and bottle carries its harvest week and farm origin so your kitchen stays stocked at peak freshness."
+      },
+      "draftConfig": {
+        "themeId": "theme-groceries",
+        "brandMarkText": "VM",
+        "logoImageUrl": "",
+        "tagline": "Single-estate pantry staples, cold-pressed oils, and morning sourdough.",
+        "colors": {
+          "primary": "#14532D",
+          "accent": "#15803D",
+          "background": "#FCFDFC",
+          "surface": "#F0F7F1",
+          "text": "#14261C"
+        },
+        "fontPair": "bricolage-jakarta",
+        "hero": {
+          "headline": "Peak-Harvest Pantry & Cold-Pressed Oils",
+          "subheadline": "Direct-farm seasonal produce boxes, stone-milled grains, and first-press Arbequina olive oil delivered chilled.",
+          "ctaLabel": "Shop Fresh Aisles",
+          "bannerImageUrl": "/src/assets/images/store_groceries_harvest_1796656861250.jpg",
+          "layout": "split"
+        },
+        "productLayout": "grid-3",
+        "sections": [
+          {
+            "key": "hero",
+            "title": "Hero Showcase",
+            "visible": true
+          },
+          {
+            "key": "featured_products",
+            "title": "Product Catalogue",
+            "visible": true
+          },
+          {
+            "key": "category_spotlight",
+            "title": "Shop by Category",
+            "visible": true
+          },
+          {
+            "key": "brand_story",
+            "title": "Our Craft & Standards",
+            "visible": true
+          },
+          {
+            "key": "business_info",
+            "title": "Business & Fulfillment Info",
+            "visible": true
+          }
+        ],
+        "navigation": [
+          {
+            "id": "nav-catalog",
+            "label": "Pantry",
+            "target": "#catalogue",
+            "visible": true
+          },
+          {
+            "id": "nav-categories",
+            "label": "Aisles",
+            "target": "#categories",
+            "visible": true
+          },
+          {
+            "id": "nav-story",
+            "label": "Growers",
+            "target": "#story",
+            "visible": true
+          },
+          {
+            "id": "nav-delivery",
+            "label": "Delivery",
+            "target": "/page/delivery",
+            "visible": true
+          }
+        ],
+        "contentPages": [
+          {
+            "id": "page-delivery",
+            "slug": "delivery",
+            "title": "Chilled Morning Delivery",
+            "subtitle": "Zero-waste insulated crates returned on your next order",
+            "body": "Orders placed before 8:00 PM arrive the next morning between 6:30 AM and 9:30 AM in returnable insulated totes.",
+            "visible": true
+          }
+        ],
+        "announcementText": "Harvest Week 49 · Same-Day Cold Chain Dispatch Before 2 PM",
+        "storyTitle": "Traceable to 18 Partner Farms",
+        "storyBody": "Every jar, loaf, and bottle carries its harvest week and farm origin so your kitchen stays stocked at peak freshness."
+      },
+      "hasUnpublishedChanges": false,
+      "customDomain": {
+        "domain": "pantry.verdantmarket.co",
+        "status": "pending_dns",
+        "cnameTarget": "verdant-market.kinamall.com",
+        "verificationRecord": "kinamall-verify=vm5190d4"
+      },
+      "createdAt": "2026-12-07T15:26:10.918Z",
+      "updatedAt": "2026-12-07T15:26:10.918Z",
+      "location": "Port Moresby, NCD",
+      "status": "active"
+    }
+  ],
+  "products": [
+    {
+      "id": "prod-hh-coffee",
+      "sellerId": "seller-verdant",
+      "sellerSlug": "verdant-market",
+      "sellerName": "Highlands Harvest",
+      "title": "Mt. Wilhelm Single-Origin Arabica (340g)",
+      "category": "Roasted Coffee",
+      "marketplaceCategory": "Agriculture",
+      "price": 58,
+      "unitLabel": "Whole Bean · 340g",
+      "stock": 64,
+      "sku": "HH-AGR-101",
+      "featured": true,
+      "moderationStatus": "approved",
+      "rating": 4.9,
+      "reviewCount": 42,
+      "imageUrl": "/src/assets/images/png_highlands_coffee_1796658273309.jpg",
+      "visualVariant": "pantry",
+      "accentHex": "#B91C2B",
+      "description": "Medium-roast Eastern Highlands Arabica with dark chocolate, spice, and molasses notes.",
+      "specs": [
+        {
+          "label": "Origin",
+          "value": "Goroka, 1,850m"
+        },
+        {
+          "label": "Process",
+          "value": "Washed Sun-Dried"
+        }
+      ]
+    },
+    {
+      "id": "prod-vl-solar",
+      "sellerId": "seller-voltlab",
+      "sellerSlug": "voltlab",
+      "sellerName": "VoltLab Pacific",
+      "title": "SolarArc 1200W Portable Power Station",
+      "category": "Solar Power",
+      "marketplaceCategory": "Electronics",
+      "price": 2450,
+      "unitLabel": "1218Wh LiFePO4",
+      "stock": 8,
+      "sku": "VL-ELC-901",
+      "featured": true,
+      "moderationStatus": "approved",
+      "rating": 4.8,
+      "reviewCount": 19,
+      "imageUrl": "/src/assets/images/png_solar_power_station_1796658273374.jpg",
+      "visualVariant": "audio",
+      "accentHex": "#0284C7",
+      "description": "High-output portable solar generator with pure sine-wave AC outlets and dual USB-C PD.",
+      "specs": [
+        {
+          "label": "Capacity",
+          "value": "1218 Wh"
+        },
+        {
+          "label": "Warranty",
+          "value": "2 Years Local"
+        }
+      ]
+    },
+    {
+      "id": "prod-hg-chair",
+      "sellerId": "seller-harbor",
+      "sellerSlug": "harbor-goods",
+      "sellerName": "Harbor Goods",
+      "title": "Handwoven Rattan & Kwila Lounge Chair",
+      "category": "Living Room",
+      "marketplaceCategory": "Home",
+      "price": 890,
+      "unitLabel": "Solid Kwila Frame",
+      "stock": 7,
+      "sku": "HG-HOM-104",
+      "featured": true,
+      "moderationStatus": "approved",
+      "rating": 4.9,
+      "reviewCount": 15,
+      "imageUrl": "/src/assets/images/png_rattan_home_chair_1796658272151.jpg",
+      "visualVariant": "object",
+      "accentHex": "#B91C2B",
+      "description": "Tropical hardwood lounge chair woven with natural cane and breathable linen cushion.",
+      "specs": [
+        {
+          "label": "Timber",
+          "value": "Kiln-Dried Kwila"
+        },
+        {
+          "label": "Seat Height",
+          "value": "42 cm"
+        }
+      ]
+    },
+    {
+      "id": "prod-ka-1",
+      "sellerId": "seller-kora",
+      "sellerSlug": "kora-atelier",
+      "sellerName": "Kora Atelier",
+      "title": "Belted Belgian Linen Trench Coat",
+      "category": "Outerwear",
+      "marketplaceCategory": "Fashion",
+      "price": 420,
+      "unitLabel": "Sandstone · XS–XL",
+      "stock": 11,
+      "sku": "KA-FSH-012",
+      "featured": true,
+      "moderationStatus": "approved",
+      "rating": 4.7,
+      "reviewCount": 23,
+      "imageUrl": "/src/assets/images/store_fashion_atelier_1796656860360.jpg",
+      "visualVariant": "fashion",
+      "accentHex": "#9A3412",
+      "description": "Unlined breathable linen duster tailored for coastal evenings and travel.",
+      "specs": [
+        {
+          "label": "Fabric",
+          "value": "100% Flax Linen"
+        },
+        {
+          "label": "Fit",
+          "value": "Relaxed Tailored"
+        }
+      ]
+    },
+    {
+      "id": "prod-ka-2",
+      "sellerId": "seller-kora",
+      "sellerSlug": "kora-atelier",
+      "sellerName": "Kora Atelier",
+      "title": "Cognac Full-Grain Leather Weekender",
+      "category": "Bags & Carry",
+      "marketplaceCategory": "Fashion",
+      "price": 680,
+      "unitLabel": "Cabin Carry-on",
+      "stock": 6,
+      "sku": "KA-FSH-088",
+      "featured": true,
+      "moderationStatus": "approved",
+      "rating": 4.9,
+      "reviewCount": 31,
+      "imageUrl": "/src/assets/images/product_leather_weekender_1796656862496.jpg",
+      "visualVariant": "leather",
+      "accentHex": "#9A3412",
+      "description": "Hand-stitched full-grain leather duffle bag with solid brass buckles.",
+      "specs": [
+        {
+          "label": "Dimensions",
+          "value": "50 × 28 × 24 cm"
+        },
+        {
+          "label": "Hardware",
+          "value": "Solid Brass"
+        }
+      ]
+    },
+    {
+      "id": "prod-vl-1",
+      "sellerId": "seller-voltlab",
+      "sellerSlug": "voltlab",
+      "sellerName": "VoltLab Pacific",
+      "title": "Reference Open-Back Studio Headphones",
+      "category": "Audio Gear",
+      "marketplaceCategory": "Electronics",
+      "price": 790,
+      "unitLabel": "50mm Planar",
+      "stock": 12,
+      "sku": "VL-ELC-900",
+      "featured": true,
+      "moderationStatus": "approved",
+      "rating": 4.8,
+      "reviewCount": 14,
+      "imageUrl": "/src/assets/images/store_electronics_audio_1796656860516.jpg",
+      "visualVariant": "audio",
+      "accentHex": "#0284C7",
+      "description": "Open-back planar magnetic studio headphones with CNC-machined aluminum yokes.",
+      "specs": [
+        {
+          "label": "Impedance",
+          "value": "38 Ohms"
+        },
+        {
+          "label": "Cable",
+          "value": "Detachable 3.5/6.3mm"
+        }
+      ]
+    },
+    {
+      "id": "prod-vm-1",
+      "sellerId": "seller-verdant",
+      "sellerSlug": "verdant-market",
+      "sellerName": "Highlands Harvest",
+      "title": "Cold-Pressed Olive Oil & Pantry Box",
+      "category": "Pantry Staples",
+      "marketplaceCategory": "Groceries",
+      "price": 95,
+      "unitLabel": "3-Item Fresh Crate",
+      "stock": 34,
+      "sku": "HH-GRC-101",
+      "featured": true,
+      "moderationStatus": "approved",
+      "rating": 4.8,
+      "reviewCount": 27,
+      "imageUrl": "/src/assets/images/store_groceries_harvest_1796656861250.jpg",
+      "visualVariant": "pantry",
+      "accentHex": "#15803D",
+      "description": "Cold-pressed olive oil, hearth sourdough loaf, and orchard citrus pack.",
+      "specs": [
+        {
+          "label": "Dispatch",
+          "value": "Chilled Express"
+        },
+        {
+          "label": "Origin",
+          "value": "Partner Growers"
+        }
+      ]
+    },
+    {
+      "id": "prod-hg-1",
+      "sellerId": "seller-harbor",
+      "sellerSlug": "harbor-goods",
+      "sellerName": "Harbor Goods",
+      "title": "Alabaster Stoneware Vase & Brass Tray",
+      "category": "Tabletop",
+      "marketplaceCategory": "Home",
+      "price": 165,
+      "unitLabel": "2-piece set",
+      "stock": 19,
+      "sku": "HG-HOM-101",
+      "featured": true,
+      "moderationStatus": "approved",
+      "rating": 4.9,
+      "reviewCount": 18,
+      "imageUrl": "/src/assets/images/product_ceramic_vessel_1796656860966.jpg",
+      "visualVariant": "ceramic",
+      "accentHex": "#B91C2B",
+      "description": "Wheel-thrown speckled stoneware vessel paired with a spun solid brass tray.",
+      "specs": [
+        {
+          "label": "Material",
+          "value": "Stoneware & Brass"
+        },
+        {
+          "label": "Height",
+          "value": "21 cm"
+        }
+      ]
+    },
+    {
+      "id": "prod-vl-4wd",
+      "sellerId": "seller-voltlab",
+      "sellerSlug": "voltlab",
+      "sellerName": "VoltLab Pacific",
+      "title": "12V Dual-Battery 4WD Compressor & Jump Kit",
+      "category": "4WD & Auto Gear",
+      "marketplaceCategory": "Vehicles",
+      "price": 640,
+      "unitLabel": "Heavy-Duty Case",
+      "stock": 14,
+      "sku": "VL-VEH-404",
+      "featured": false,
+      "moderationStatus": "approved",
+      "rating": 4.7,
+      "reviewCount": 11,
+      "visualVariant": "object",
+      "accentHex": "#111827",
+      "description": "High-flow 160L/min tyre inflator and 2000A lithium jump starter built for Highlands Highway travel.",
+      "specs": [
+        {
+          "label": "Voltage",
+          "value": "12V DC"
+        },
+        {
+          "label": "Flow Rate",
+          "value": "160 L/min"
+        }
+      ]
+    },
+    {
+      "id": "prod-hg-service",
+      "sellerId": "seller-harbor",
+      "sellerSlug": "harbor-goods",
+      "sellerName": "Harbor Goods",
+      "title": "Custom Corporate Gift & Bilum Packaging Service",
+      "category": "Business Services",
+      "marketplaceCategory": "Services",
+      "price": 220,
+      "unitLabel": "Per 10-Pack Batch",
+      "stock": 50,
+      "sku": "HG-SRV-019",
+      "featured": false,
+      "moderationStatus": "approved",
+      "rating": 4.8,
+      "reviewCount": 9,
+      "visualVariant": "object",
+      "accentHex": "#B91C2B",
+      "description": "Curated PNG artisan corporate gifting, custom tag printing, and Port Moresby delivery.",
+      "specs": [
+        {
+          "label": "Lead Time",
+          "value": "3 Business Days"
+        },
+        {
+          "label": "Area",
+          "value": "Port Moresby & Lae"
+        }
+      ]
+    },
+    {
+      "id": "prod-hh-cocoa",
+      "sellerId": "seller-verdant",
+      "sellerSlug": "verdant-market",
+      "sellerName": "Highlands Harvest",
+      "title": "Madang Single-Estate Cacao Nibs & Honey Pack",
+      "category": "Specialty Pantry",
+      "marketplaceCategory": "More",
+      "price": 72,
+      "unitLabel": "2 × 250g Jars",
+      "stock": 28,
+      "sku": "HH-MOR-220",
+      "featured": false,
+      "moderationStatus": "approved",
+      "rating": 4.9,
+      "reviewCount": 21,
+      "visualVariant": "pantry",
+      "accentHex": "#B91C2B",
+      "description": "Roasted Madang cacao nibs paired with raw rainforest wildflower honey.",
+      "specs": [
+        {
+          "label": "Region",
+          "value": "Madang & EHP"
+        },
+        {
+          "label": "Net Weight",
+          "value": "500g"
+        }
+      ]
+    },
+    {
+      "id": "prod-vl-2",
+      "sellerId": "seller-voltlab",
+      "sellerSlug": "voltlab",
+      "sellerName": "VoltLab Pacific",
+      "title": "DAC-1 Machined Desktop Amplifier",
+      "category": "Audio Hardware",
+      "marketplaceCategory": "Electronics",
+      "price": 920,
+      "unitLabel": "Balanced 4.4mm",
+      "stock": 9,
+      "sku": "VL-ELC-102",
+      "featured": false,
+      "moderationStatus": "approved",
+      "rating": 4.8,
+      "reviewCount": 8,
+      "visualVariant": "audio",
+      "accentHex": "#0284C7",
+      "description": "Discrete Class-A desktop headphone amplifier with dual-mono R2R ladder conversion.",
+      "specs": [
+        {
+          "label": "THD+N",
+          "value": "0.0004%"
+        },
+        {
+          "label": "Output",
+          "value": "3.2W @ 32Ω"
+        }
+      ]
+    }
+  ],
+  "orders": [
+    {
+      "id": "ord-seed-1042",
+      "orderNumber": "KM-1042",
+      "customer": {
+        "fullName": "Clara Vance",
+        "email": "clara.vance@example.com",
+        "phone": "+1 (415) 555-0181",
+        "address": "742 Sanchez Street",
+        "city": "San Francisco",
+        "postalCode": "94114",
+        "paymentMethod": "card"
+      },
+      "items": [
+        {
+          "productId": "prod-hg-1",
+          "sellerId": "seller-harbor",
+          "sellerSlug": "harbor-goods",
+          "sellerName": "Harbor Goods",
+          "title": "Alabaster Stoneware Vase & Brass Tray",
+          "price": 84,
+          "quantity": 1
+        },
+        {
+          "productId": "prod-vm-1",
+          "sellerId": "seller-verdant",
+          "sellerSlug": "verdant-market",
+          "sellerName": "Verdant Market",
+          "title": "Arbequina Cold-Pressed Olive Oil",
+          "price": 34,
+          "quantity": 2
+        }
+      ],
+      "sellerSubtotals": [
+        {
+          "sellerId": "seller-harbor",
+          "sellerSlug": "harbor-goods",
+          "sellerName": "Harbor Goods",
+          "subtotal": 84,
+          "payoutStatus": "Pending"
+        },
+        {
+          "sellerId": "seller-verdant",
+          "sellerSlug": "verdant-market",
+          "sellerName": "Verdant Market",
+          "subtotal": 68,
+          "payoutStatus": "Pending"
+        }
+      ],
+      "totalAmount": 152,
+      "status": "Preparing",
+      "createdAt": "2026-12-07T15:26:10.918Z",
+      "trackingHistory": [
+        {
+          "status": "Preparing",
+          "note": "Order recorded in KinaMall system.",
+          "timestamp": "2026-12-07T15:26:10.918Z"
+        }
+      ]
+    }
+  ],
+  "users": [],
+  "adminCredentialHash": "",
+  "platformConfig": {
+    "commissionRatePct": 5,
+    "freeDeliveryThresholdPgk": 300,
+    "allowNewSellerRegistration": true,
+    "featuredHeadline": "Buy • Sell • Support PNG"
+  }
+}

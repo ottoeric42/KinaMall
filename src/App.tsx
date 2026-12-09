@@ -1,0 +1,571 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Globe, Paintbrush } from 'lucide-react';
+import { AdminConsoleView } from './components/AdminConsoleView.tsx';
+import { CartCheckoutDrawer } from './components/CartCheckoutDrawer.tsx';
+import { CustomerAccountView } from './components/CustomerAccountView.tsx';
+import { MarketplaceHeader, type MarketplaceSectionTab } from './components/MarketplaceHeader.tsx';
+import { MarketplaceHome } from './components/MarketplaceHome.tsx';
+import { MobileBottomNav } from './components/MobileBottomNav.tsx';
+import { OfflineIndicator } from './components/OfflineIndicator.tsx';
+import { SellerDashboardView } from './components/SellerDashboardView.tsx';
+import { SellerOnboardingModal } from './components/SellerOnboardingModal.tsx';
+import { StorefrontRenderer } from './components/StorefrontRenderer.tsx';
+import { ThemeCustomizerStudio } from './components/ThemeCustomizerStudio.tsx';
+import type {
+  CartItem,
+  MarketplaceCategory,
+  Order,
+  PlatformConfig,
+  Product,
+  PublicUser,
+  SellerTenant,
+  TenantResolutionResponse,
+} from './types/storefront.ts';
+
+type AppViewContext = 'marketplace' | 'storefront';
+
+const CART_STORAGE_KEY = 'kinamall_shared_cart_v1';
+
+const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
+  commissionRatePct: 5,
+  freeDeliveryThresholdPgk: 300,
+  allowNewSellerRegistration: true,
+  featuredHeadline: 'Buy • Sell • Support PNG',
+};
+
+export default function App() {
+  const [viewContext, setViewContext] = useState<AppViewContext>('marketplace');
+  const [activeTab, setActiveTab] = useState<MarketplaceSectionTab>('home');
+  const [activeSlug, setActiveSlug] = useState<string | null>(null);
+  const [selectedSellerSlug, setSelectedSellerSlug] = useState<string>('harbor-goods');
+  const [resolvedVia, setResolvedVia] = useState<TenantResolutionResponse['resolvedVia']>('root');
+
+  const [tenants, setTenants] = useState<SellerTenant[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(DEFAULT_PLATFORM_CONFIG);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<MarketplaceCategory | 'All'>('All');
+
+  // Session Bearer token and authenticated user stay strictly in React memory
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<PublicUser | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(CART_STORAGE_KEY);
+      return saved ? (JSON.parse(saved) as CartItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [cartOpen, setCartOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [cart]);
+
+  const refreshMarketplaceData = useCallback(async () => {
+    const [tenantsRes, productsRes, ordersRes] = await Promise.all([
+      fetch('/api/tenants'),
+      fetch('/api/products'),
+      fetch('/api/orders'),
+    ]);
+
+    if (!tenantsRes.ok || !productsRes.ok || !ordersRes.ok) {
+      throw new Error('Could not reach KinaMall marketplace API.');
+    }
+
+    const tenantsData = (await tenantsRes.json()) as {
+      tenants: SellerTenant[];
+      platformConfig?: PlatformConfig;
+    };
+    const productsData = (await productsRes.json()) as { products: Product[] };
+    const ordersData = (await ordersRes.json()) as { orders: Order[] };
+
+    setTenants(tenantsData.tenants);
+    setProducts(productsData.products);
+    setOrders(ordersData.orders);
+    if (tenantsData.platformConfig) {
+      setPlatformConfig(tenantsData.platformConfig);
+    }
+    return tenantsData.tenants;
+  }, []);
+
+  const loadEcosystemData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const query = new URLSearchParams();
+      if (params.get('store')) query.set('store', params.get('store') || '');
+      if (params.get('host')) query.set('host', params.get('host') || '');
+      query.set('path', window.location.pathname);
+
+      const [resolveRes, loadedTenants] = await Promise.all([
+        fetch(`/api/tenant/resolve?${query.toString()}`),
+        refreshMarketplaceData(),
+      ]);
+
+      if (!resolveRes.ok) {
+        throw new Error('Could not resolve KinaMall tenant route.');
+      }
+
+      const resolveData = (await resolveRes.json()) as TenantResolutionResponse;
+
+      if (resolveData.mode === 'storefront' && resolveData.tenant) {
+        setActiveSlug(resolveData.tenant.slug);
+        setSelectedSellerSlug(resolveData.tenant.slug);
+        setResolvedVia(resolveData.resolvedVia);
+        setViewContext('storefront');
+      } else {
+        setViewContext('marketplace');
+        setActiveSlug(null);
+        setResolvedVia('root');
+        if (loadedTenants.length > 0) {
+          setSelectedSellerSlug((prev) =>
+            loadedTenants.some((t) => t.slug === prev) ? prev : loadedTenants[0].slug
+          );
+        }
+      }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to initialize KinaMall.');
+    } finally {
+      setLoading(false);
+    }
+  }, [refreshMarketplaceData]);
+
+  useEffect(() => {
+    loadEcosystemData();
+  }, [loadEcosystemData]);
+
+  const activeStoreTenant = useMemo(
+    () => tenants.find((t) => t.slug === activeSlug) || null,
+    [tenants, activeSlug]
+  );
+
+  const activeStudioTenant = useMemo(
+    () => tenants.find((t) => t.slug === selectedSellerSlug) || tenants[0] || null,
+    [tenants, selectedSellerSlug]
+  );
+
+  const activeStoreProducts = useMemo(
+    () =>
+      activeStoreTenant
+        ? products.filter(
+            (p) => p.sellerId === activeStoreTenant.id && p.moderationStatus === 'approved'
+          )
+        : [],
+    [products, activeStoreTenant]
+  );
+
+  // Dynamically update document title and PWA manifest link per active storefront or marketplace
+  useEffect(() => {
+    let manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (!manifestLink) {
+      manifestLink = document.createElement('link');
+      manifestLink.rel = 'manifest';
+      document.head.appendChild(manifestLink);
+    }
+
+    if (viewContext === 'storefront' && activeStoreTenant) {
+      document.title = `${activeStoreTenant.name} — ${activeStoreTenant.slug}.kinamall.com`;
+      manifestLink.href = `/api/tenants/${activeStoreTenant.slug}/manifest.webmanifest`;
+    } else if (activeTab === 'builder' && activeStudioTenant) {
+      document.title = `${activeStudioTenant.name} Store Builder — KinaMall`;
+      manifestLink.href = `/api/tenants/${activeStudioTenant.slug}/manifest.webmanifest`;
+    } else {
+      document.title = 'KinaMall — Buy • Sell • Support PNG';
+      manifestLink.href = '/manifest.webmanifest';
+    }
+  }, [viewContext, activeStoreTenant, activeTab, activeStudioTenant]);
+
+  const navigateToStorefront = (
+    slug: string,
+    via: TenantResolutionResponse['resolvedVia'] = 'subdomain'
+  ) => {
+    setActiveSlug(slug);
+    setSelectedSellerSlug(slug);
+    setResolvedVia(via);
+    setViewContext('storefront');
+    const url = new URL(window.location.href);
+    url.searchParams.set('store', slug);
+    window.history.replaceState({}, '', url.toString());
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const navigateToMarketplaceTab = (tab: MarketplaceSectionTab) => {
+    setViewContext('marketplace');
+    setActiveTab(tab);
+    setActiveSlug(null);
+    setResolvedVia('root');
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('store') || url.searchParams.has('host')) {
+      url.searchParams.delete('store');
+      url.searchParams.delete('host');
+      window.history.replaceState({}, '', url.pathname === '/' ? '/' : '/');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const navigateToBuilder = (slug: string) => {
+    setSelectedSellerSlug(slug);
+    navigateToMarketplaceTab('builder');
+  };
+
+  const navigateToSellerDashboard = (slug: string) => {
+    setSelectedSellerSlug(slug);
+    navigateToMarketplaceTab('seller');
+  };
+
+  const handleResolveHost = async (hostInput: string): Promise<string | null> => {
+    const cleaned = hostInput.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
+    if (!cleaned) return 'Enter a subdomain such as kora-atelier.kinamall.com.';
+    const res = await fetch(`/api/tenant/resolve?host=${encodeURIComponent(cleaned)}`);
+    const data = (await res.json()) as TenantResolutionResponse;
+    if (data.mode === 'storefront' && data.tenant) {
+      navigateToStorefront(data.tenant.slug, data.resolvedVia);
+      return null;
+    }
+    return `No registered storefront found for "${cleaned}".`;
+  };
+
+  const handleAddToCart = (product: Product) => {
+    setCart((prev) => {
+      const existing = prev.find((i) => i.productId === product.id);
+      if (existing) {
+        return prev.map((i) =>
+          i.productId === product.id
+            ? { ...i, quantity: Math.min(product.stock, i.quantity + 1) }
+            : i
+        );
+      }
+      return [...prev, { productId: product.id, quantity: 1 }];
+    });
+    setCartOpen(true);
+  };
+
+  const handleUpdateQty = (productId: string, delta: number) => {
+    const prod = products.find((p) => p.id === productId);
+    const maxStock = prod ? prod.stock : 50;
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.productId === productId
+            ? { ...item, quantity: Math.min(maxStock, item.quantity + delta) }
+            : item
+        )
+        .filter((item) => item.quantity > 0)
+    );
+  };
+
+  const handleRemoveItem = (productId: string) => {
+    setCart((prev) => prev.filter((i) => i.productId !== productId));
+  };
+
+  const handleToggleSaveProduct = async (productId: string) => {
+    if (!authToken || !currentUser) {
+      navigateToMarketplaceTab('account');
+      return;
+    }
+    const isSaved = currentUser.savedProductIds.includes(productId);
+    try {
+      const res = await fetch(`/api/customer/saved/${encodeURIComponent(productId)}`, {
+        method: isSaved ? 'DELETE' : 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { user: PublicUser };
+        setCurrentUser(data.user);
+      }
+    } catch {
+      // Ignore transient failure
+    }
+  };
+
+  const handleAuthSuccess = (
+    token: string,
+    user: PublicUser,
+    createdTenant?: SellerTenant,
+    createdProduct?: Product
+  ) => {
+    setAuthToken(token);
+    setCurrentUser(user);
+    if (createdTenant) {
+      setTenants((prev) => {
+        const exists = prev.some((t) => t.id === createdTenant.id);
+        return exists
+          ? prev.map((t) => (t.id === createdTenant.id ? createdTenant : t))
+          : [createdTenant, ...prev];
+      });
+      setSelectedSellerSlug(createdTenant.slug);
+    } else if (user.sellerSlug) {
+      setSelectedSellerSlug(user.sellerSlug);
+    }
+    if (createdProduct) {
+      setProducts((prev) => [createdProduct, ...prev]);
+    }
+  };
+
+  const handleAdminAuthenticated = async (token: string) => {
+    setAuthToken(token);
+    try {
+      const res = await fetch('/api/auth/me', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { user: PublicUser };
+        setCurrentUser(data.user);
+      }
+    } catch {
+      // Fallback kept minimal if /api/auth/me unavailable
+    }
+  };
+
+  const handleLogout = () => {
+    setAuthToken(null);
+    setCurrentUser(null);
+  };
+
+  const handleTenantUpdated = (updated: SellerTenant) => {
+    setTenants((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+  };
+
+  const handleSellerCreated = (tenant: SellerTenant, starterProduct: Product) => {
+    setTenants((prev) => [tenant, ...prev]);
+    setProducts((prev) => [starterProduct, ...prev]);
+    navigateToStorefront(tenant.slug, 'subdomain');
+  };
+
+  const handleProductCreated = (product: Product) => {
+    setProducts((prev) => [product, ...prev]);
+  };
+
+  const handleOrderPlaced = (order: Order) => {
+    setOrders((prev) => [order, ...prev]);
+    setProducts((prev) =>
+      prev.map((p) => {
+        const bought = order.items.find((i) => i.productId === p.id);
+        return bought ? { ...p, stock: Math.max(0, p.stock - bought.quantity) } : p;
+      })
+    );
+  };
+
+  const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-2 bg-white text-slate-700">
+        <div className="text-xl font-bold tracking-tight text-[#B91C2B]">KinaMall</div>
+        <p className="text-xs text-slate-500">Loading PNG Marketplace &amp; Seller Storefronts...</p>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-white p-6 text-center">
+        <p className="text-sm font-medium text-rose-700">{loadError}</p>
+        <button
+          type="button"
+          onClick={loadEcosystemData}
+          className="rounded-lg bg-[#B91C2B] px-4 py-2 text-xs font-medium text-white cursor-pointer"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-white">
+      {viewContext === 'storefront' && activeStoreTenant ? (
+        <>
+          {/* Slim Tenant Context Strip above Independent Storefront */}
+          <div className="border-b border-slate-800 bg-slate-900 px-4 py-2 text-xs text-slate-200">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => navigateToMarketplaceTab('home')}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#B91C2B] px-2.5 py-1 font-medium text-white hover:bg-[#991522] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  KinaMall Marketplace
+                </button>
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-slate-300">
+                  <Globe className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                  {activeStoreTenant.slug}.kinamall.com
+                  {activeStoreTenant.customDomain.domain &&
+                  activeStoreTenant.customDomain.status === 'verified'
+                    ? ` · ${activeStoreTenant.customDomain.domain}`
+                    : ''}
+                  <span className="hidden sm:inline text-slate-500">({resolvedVia})</span>
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => navigateToBuilder(activeStoreTenant.slug)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 px-2.5 py-1 font-medium text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Paintbrush className="h-3.5 w-3.5" aria-hidden="true" />
+                Customize in Store Builder
+              </button>
+            </div>
+          </div>
+
+          <StorefrontRenderer
+            tenant={activeStoreTenant}
+            config={activeStoreTenant.publishedConfig}
+            products={activeStoreProducts}
+            cartCount={cartCount}
+            onAddToCart={handleAddToCart}
+            onOpenCart={() => setCartOpen(true)}
+            onBackToMarketplace={() => navigateToMarketplaceTab('home')}
+            onOpenStudio={() => navigateToBuilder(activeStoreTenant.slug)}
+          />
+        </>
+      ) : (
+        <>
+          <MarketplaceHeader
+            activeTab={activeTab}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onSearchSubmit={() => navigateToMarketplaceTab('search')}
+            cartCount={cartCount}
+            onOpenCart={() => setCartOpen(true)}
+            onNavigate={navigateToMarketplaceTab}
+            currentUser={currentUser}
+          />
+
+          <main>
+            {(activeTab === 'home' || activeTab === 'search' || activeTab === 'stores') && (
+              <MarketplaceHome
+                mode={activeTab}
+                tenants={tenants}
+                products={products}
+                searchQuery={searchQuery}
+                selectedCategory={selectedCategory}
+                savedProductIds={currentUser?.savedProductIds || []}
+                onSelectCategory={setSelectedCategory}
+                onSearchChange={setSearchQuery}
+                onNavigateTab={navigateToMarketplaceTab}
+                onVisitStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
+                onOpenStudio={navigateToBuilder}
+                onOpenOnboarding={() => setOnboardingOpen(true)}
+                onAddToCart={handleAddToCart}
+                onToggleSaveProduct={handleToggleSaveProduct}
+                onResolveHost={handleResolveHost}
+              />
+            )}
+
+            {activeTab === 'account' && (
+              <CustomerAccountView
+                currentUser={currentUser}
+                authToken={authToken}
+                products={products}
+                orders={orders}
+                onAuthSuccess={handleAuthSuccess}
+                onUserUpdated={setCurrentUser}
+                onLogout={handleLogout}
+                onAddToCart={handleAddToCart}
+                onToggleSaveProduct={handleToggleSaveProduct}
+                onNavigateTab={navigateToMarketplaceTab}
+              />
+            )}
+
+            {activeTab === 'seller' && (
+              <SellerDashboardView
+                tenants={tenants}
+                activeSlug={selectedSellerSlug}
+                currentUser={currentUser}
+                authToken={authToken}
+                onSelectSellerSlug={setSelectedSellerSlug}
+                onAuthSuccess={handleAuthSuccess}
+                onTenantUpdated={handleTenantUpdated}
+                onProductsChanged={() => {
+                  refreshMarketplaceData().catch(() => {});
+                }}
+                onOpenStoreBuilder={navigateToBuilder}
+                onOpenStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
+                onOpenOnboarding={() => setOnboardingOpen(true)}
+              />
+            )}
+
+            {activeTab === 'builder' && (
+              <ThemeCustomizerStudio
+                tenants={tenants}
+                tenant={activeStudioTenant}
+                products={products}
+                currentUser={currentUser}
+                authToken={authToken}
+                onSelectSellerSlug={setSelectedSellerSlug}
+                onAuthSuccess={handleAuthSuccess}
+                onTenantUpdated={handleTenantUpdated}
+                onProductCreated={handleProductCreated}
+                onOpenStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
+                onOpenSellerDashboard={navigateToSellerDashboard}
+                onOpenOnboarding={() => setOnboardingOpen(true)}
+                onAddToCart={handleAddToCart}
+                onOpenCart={() => setCartOpen(true)}
+                cartCount={cartCount}
+              />
+            )}
+
+            {activeTab === 'admin' && (
+              <AdminConsoleView
+                authToken={authToken}
+                currentUser={currentUser}
+                onAdminAuthenticated={handleAdminAuthenticated}
+                onDataMutated={() => {
+                  refreshMarketplaceData().catch(() => {});
+                }}
+                onOpenStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
+              />
+            )}
+          </main>
+
+          <MobileBottomNav
+            activeTab={activeTab}
+            cartCount={cartCount}
+            onNavigate={navigateToMarketplaceTab}
+            onOpenCart={() => setCartOpen(true)}
+          />
+        </>
+      )}
+
+      <CartCheckoutDrawer
+        isOpen={cartOpen}
+        onClose={() => setCartOpen(false)}
+        cart={cart}
+        products={products}
+        currentUser={currentUser}
+        authToken={authToken}
+        freeDeliveryThresholdPgk={platformConfig.freeDeliveryThresholdPgk}
+        onUpdateQty={handleUpdateQty}
+        onRemoveItem={handleRemoveItem}
+        onClearCart={() => setCart([])}
+        onOrderPlaced={handleOrderPlaced}
+      />
+
+      <SellerOnboardingModal
+        isOpen={onboardingOpen}
+        authToken={authToken}
+        onClose={() => setOnboardingOpen(false)}
+        onSellerCreated={handleSellerCreated}
+      />
+
+      <OfflineIndicator />
+    </div>
+  );
+}

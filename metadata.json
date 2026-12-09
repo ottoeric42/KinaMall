@@ -1,0 +1,6 @@
+{
+  "name": "KinaMall Multi-Tenant Storefront Platform",
+  "description": "Multi-tenant independent seller storefront system and integrated commerce marketplace on KinaMall.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
