@@ -131,6 +131,34 @@ export function getServerSupabaseClient(): {
 }
 
 /**
+ * Creates a fresh per-request stateless Supabase client (using the publishable key)
+ * for Supabase Auth signUp / signInWithPassword / resend calls without leaking session state.
+ */
+export function createServerSupabaseAuthClient(): {
+  client: SupabaseClient | null;
+  initError: string | null;
+} {
+  const urlEntry = pickFirstEnv(URL_ENV_CANDIDATES);
+  const keyEntry = pickFirstEnv(PUBLIC_KEY_ENV_CANDIDATES);
+
+  if (!urlEntry.value || !keyEntry.value) {
+    return {
+      client: null,
+      initError: 'Supabase Auth credentials are not configured on the server.',
+    };
+  }
+
+  try {
+    return { client: createServerClient(urlEntry.value, keyEntry.value), initError: null };
+  } catch (err) {
+    return {
+      client: null,
+      initError: err instanceof Error ? err.message : 'Failed to initialize Supabase Auth client.',
+    };
+  }
+}
+
+/**
  * Returns a server-side Supabase client preferring SUPABASE_SERVICE_ROLE_KEY / SUPABASE_SECRET_KEY
  * (bypasses RLS after Express enforces HMAC auth & RBAC), falling back to the publishable key client.
  */
@@ -177,6 +205,7 @@ export function getServerSupabaseDbClient(): {
 export const REQUIRED_KINAMALL_TABLES = [
   'platform_config',
   'users',
+  'profiles',
   'seller_tenants',
   'products',
   'orders',

@@ -2,7 +2,10 @@ import React, { useEffect, useState } from 'react';
 import {
   Bookmark,
   Check,
+  Eye,
+  EyeOff,
   LogOut,
+  MailCheck,
   MapPin,
   Package,
   Plus,
@@ -54,14 +57,20 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   const [registerRole, setRegisterRole] = useState<'customer' | 'seller'>('customer');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('+675 7100 0000');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [storeName, setStoreName] = useState('');
   const [storeSlug, setStoreSlug] = useState('');
   const [storeCategory, setStoreCategory] = useState<MarketplaceCategory>('Fashion');
   const [storeLocation, setStoreLocation] = useState('Port Moresby, NCD');
   const [authBusy, setAuthBusy] = useState(false);
+  const [resendBusy, setResendBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authSuccess, setAuthSuccess] = useState<string | null>(null);
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
 
   const [accountTab, setAccountTab] = useState<AccountTab>('orders');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -110,25 +119,89 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
       });
   }, [currentUser, authToken, allOrders]);
 
+  const validateRegistrationClient = (): string | null => {
+    const trimmedName = fullName.trim();
+    const trimmedEmail = email.trim().toLowerCase();
+    const trimmedPhone = phone.trim();
+
+    if (trimmedName.length < 2) {
+      return 'Full name is required (at least 2 characters).';
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)) {
+      return 'Please enter a valid email address.';
+    }
+    if (registerRole === 'customer') {
+      const digits = trimmedPhone.replace(/\D/g, '');
+      if (!/^[+\d\s().-]{7,24}$/.test(trimmedPhone) || digits.length < 7 || digits.length > 15) {
+        return 'Please enter a valid WhatsApp phone number (e.g. +675 7123 4490).';
+      }
+      if (password.length < 8) {
+        return 'Password must be at least 8 characters long.';
+      }
+      if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) {
+        return 'Password must include at least one uppercase letter, one lowercase letter, and one number.';
+      }
+    } else if (password.length < 6) {
+      return 'Password must be at least 6 characters long.';
+    }
+    if (!confirmPassword) {
+      return 'Please confirm your password.';
+    }
+    if (password !== confirmPassword) {
+      return 'Passwords do not match.';
+    }
+    return null;
+  };
+
+  const handleResendVerification = async (targetEmail: string) => {
+    setResendBusy(true);
+    setAuthError(null);
+    try {
+      const res = await fetch('/api/auth/resend-verification', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: targetEmail.trim().toLowerCase() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not resend verification email.');
+      setAuthSuccess(data.message || 'Verification email sent. Please check your inbox.');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Could not resend verification email.');
+    } finally {
+      setResendBusy(false);
+    }
+  };
+
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAuthBusy(true);
     setAuthError(null);
+    setAuthSuccess(null);
+
+    if (authMode === 'register') {
+      const validationError = validateRegistrationClient();
+      if (validationError) {
+        setAuthError(validationError);
+        return;
+      }
+    }
+
+    setAuthBusy(true);
     try {
       const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const payload =
         authMode === 'login'
-          ? { email, password }
+          ? { email: email.trim().toLowerCase(), password }
           : {
-              fullName,
-              email,
-              phone,
+              fullName: fullName.trim(),
+              email: email.trim().toLowerCase(),
+              phone: phone.trim(),
               password,
+              confirmPassword,
               role: registerRole,
-              storeName: registerRole === 'seller' ? storeName : undefined,
-              storeSlug: registerRole === 'seller' ? storeSlug : undefined,
+              storeName: registerRole === 'seller' ? storeName.trim() : undefined,
+              storeSlug: registerRole === 'seller' ? storeSlug.trim() : undefined,
               storeCategory: registerRole === 'seller' ? storeCategory : undefined,
-              storeLocation: registerRole === 'seller' ? storeLocation : undefined,
+              storeLocation: registerRole === 'seller' ? storeLocation.trim() : undefined,
             };
 
       const res = await fetch(endpoint, {
@@ -137,9 +210,29 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Authentication failed.');
+      if (!res.ok) {
+        if (data.code === 'EMAIL_NOT_CONFIRMED') {
+          setPendingVerificationEmail(email.trim().toLowerCase());
+        }
+        throw new Error(data.error || 'Authentication failed.');
+      }
+
+      if (authMode === 'register' && data.requiresEmailVerification) {
+        const registeredEmail = (data.user?.email || email.trim().toLowerCase()) as string;
+        setPendingVerificationEmail(registeredEmail);
+        setAuthSuccess(
+          data.message ||
+            'Account created! Please check your email and click the verification link before signing in.'
+        );
+        setPassword('');
+        setConfirmPassword('');
+        return;
+      }
+
+      setPendingVerificationEmail(null);
       onAuthSuccess(data.token, data.user, data.tenant, data.product);
       setPassword('');
+      setConfirmPassword('');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {
@@ -190,6 +283,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                 onClick={() => {
                   setAuthMode('login');
                   setAuthError(null);
+                  setAuthSuccess(null);
                 }}
                 className={`flex-1 rounded-md py-2 text-xs font-semibold cursor-pointer ${
                   authMode === 'login' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
@@ -202,6 +296,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                 onClick={() => {
                   setAuthMode('register');
                   setAuthError(null);
+                  setAuthSuccess(null);
                 }}
                 className={`flex-1 rounded-md py-2 text-xs font-semibold cursor-pointer ${
                   authMode === 'register' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
@@ -218,9 +313,56 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
               Access your order history, live tracking, saved items, or seller storefront dashboard.
             </p>
 
+            {authSuccess && (
+              <div
+                role="status"
+                className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-950"
+              >
+                <div className="flex items-start gap-2.5">
+                  <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                  <div className="flex-1 space-y-2">
+                    <p className="font-semibold">Check your email to verify your account</p>
+                    <p className="text-emerald-900">{authSuccess}</p>
+                    {pendingVerificationEmail && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={resendBusy}
+                          onClick={() => handleResendVerification(pendingVerificationEmail)}
+                          className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                        >
+                          {resendBusy ? 'Sending...' : 'Resend Verification Email'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAuthMode('login');
+                            setAuthError(null);
+                          }}
+                          className="rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+                        >
+                          Go to Sign In
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {authError && (
               <div role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
-                {authError}
+                <p>{authError}</p>
+                {pendingVerificationEmail && authMode === 'login' && (
+                  <button
+                    type="button"
+                    disabled={resendBusy}
+                    onClick={() => handleResendVerification(pendingVerificationEmail)}
+                    className="mt-2 font-semibold text-[#B91C2B] underline hover:no-underline disabled:opacity-50 cursor-pointer"
+                  >
+                    {resendBusy ? 'Resending verification email...' : 'Resend verification email'}
+                  </button>
+                )}
               </div>
             )}
 
@@ -230,7 +372,10 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => setRegisterRole('customer')}
+                      onClick={() => {
+                        setRegisterRole('customer');
+                        setAuthError(null);
+                      }}
                       className={`rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer ${
                         registerRole === 'customer'
                           ? 'border-[#B91C2B] bg-red-50 text-[#B91C2B]'
@@ -241,7 +386,10 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setRegisterRole('seller')}
+                      onClick={() => {
+                        setRegisterRole('seller');
+                        setAuthError(null);
+                      }}
                       className={`rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer ${
                         registerRole === 'seller'
                           ? 'border-[#B91C2B] bg-red-50 text-[#B91C2B]'
@@ -253,10 +401,14 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-700">Full Name</label>
+                    <label htmlFor="reg-full-name" className="block text-xs font-medium text-slate-700">
+                      Full Name <span className="text-[#B91C2B]">*</span>
+                    </label>
                     <input
+                      id="reg-full-name"
                       type="text"
                       required
+                      autoComplete="name"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="Grace Kila"
@@ -267,10 +419,14 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
               )}
 
               <div>
-                <label className="block text-xs font-medium text-slate-700">Email Address</label>
+                <label htmlFor="auth-email" className="block text-xs font-medium text-slate-700">
+                  Email Address {authMode === 'register' && <span className="text-[#B91C2B]">*</span>}
+                </label>
                 <input
+                  id="auth-email"
                   type="email"
                   required
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="grace.kila@example.pg"
@@ -280,29 +436,92 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
 
               {authMode === 'register' && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">PNG Phone Number</label>
+                  <label htmlFor="reg-phone" className="block text-xs font-medium text-slate-700">
+                    Phone Number (WhatsApp) <span className="text-[#B91C2B]">*</span>
+                  </label>
                   <input
+                    id="reg-phone"
                     type="tel"
+                    required
+                    autoComplete="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+675 7123 4490"
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Used for PNG order confirmations and WhatsApp delivery updates.
+                  </p>
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-medium text-slate-700">Password</label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
+                <label htmlFor="auth-password" className="block text-xs font-medium text-slate-700">
+                  Password {authMode === 'register' && <span className="text-[#B91C2B]">*</span>}
+                </label>
+                <div className="relative mt-1">
+                  <input
+                    id="auth-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={authMode === 'register' && registerRole === 'customer' ? 8 : 6}
+                    autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={
+                      authMode === 'register' && registerRole === 'customer'
+                        ? 'At least 8 chars, upper, lower & number'
+                        : 'Enter your password'
+                    }
+                    className="w-full rounded-lg border border-slate-300 py-2 pl-3 pr-10 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute inset-y-0 right-2 flex items-center px-1 text-slate-500 hover:text-slate-700 cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                {authMode === 'register' && registerRole === 'customer' && (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Must be 8+ characters with an uppercase letter, lowercase letter, and number.
+                  </p>
+                )}
               </div>
+
+              {authMode === 'register' && (
+                <div>
+                  <label htmlFor="reg-confirm-password" className="block text-xs font-medium text-slate-700">
+                    Confirm Password <span className="text-[#B91C2B]">*</span>
+                  </label>
+                  <div className="relative mt-1">
+                    <input
+                      id="reg-confirm-password"
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      required
+                      minLength={registerRole === 'customer' ? 8 : 6}
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter your password"
+                      className="w-full rounded-lg border border-slate-300 py-2 pl-3 pr-10 text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((prev) => !prev)}
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      className="absolute inset-y-0 right-2 flex items-center px-1 text-slate-500 hover:text-slate-700 cursor-pointer"
+                    >
+                      {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  {confirmPassword.length > 0 && password !== confirmPassword && (
+                    <p className="mt-1 text-[11px] text-rose-600">Passwords do not match.</p>
+                  )}
+                </div>
+              )}
 
               {authMode === 'register' && registerRole === 'seller' && (
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -374,6 +593,41 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                       ? 'Create Seller & Storefront'
                       : 'Create Customer Account'}
               </button>
+
+              <p className="text-center text-xs text-slate-600">
+                {authMode === 'register' ? (
+                  <>
+                    Already have a KinaMall account?{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('login');
+                        setAuthError(null);
+                        setAuthSuccess(null);
+                      }}
+                      className="font-semibold text-[#B91C2B] hover:underline cursor-pointer"
+                    >
+                      Sign in
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    New to KinaMall?{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('register');
+                        setRegisterRole('customer');
+                        setAuthError(null);
+                        setAuthSuccess(null);
+                      }}
+                      className="font-semibold text-[#B91C2B] hover:underline cursor-pointer"
+                    >
+                      Create a customer account
+                    </button>
+                  </>
+                )}
+              </p>
             </form>
           </div>
 
