@@ -2198,8 +2198,8 @@ async function startStandaloneServer() {
             return;
           }
           const code = transformed.code.replace(
-            'transport.connect(createHMRHandler(handleMessage));',
-            '/* HMR WebSocket disabled via DISABLE_HMR=true */'
+            /let wsTransport = createWebSocketModuleRunnerTransport\(\{[\s\S]*?\}\);/,
+            'let wsTransport = { async connect() {}, async disconnect() {}, send() {} };'
           );
           res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
           res.setHeader('Cache-Control', 'no-store');
