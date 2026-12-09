@@ -26,6 +26,7 @@ import {
 } from './server/security.ts';
 import type { StoredUserRecord } from './server/seedData.ts';
 import { getDb, updateDb } from './server/storeDb.ts';
+import { verifySupabaseConnectivity } from './server/supabase.ts';
 import type {
   MarketplaceCategory,
   Order,
@@ -302,6 +303,11 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok', service: 'kinamall-multi-tenant' });
+  });
+
+  app.get('/api/supabase/health', async (_req: Request, res: Response) => {
+    const report = await verifySupabaseConnectivity();
+    res.status(report.reachable && report.keyAccepted ? 200 : 503).json(report);
   });
 
   // ===========================================================================
