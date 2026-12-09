@@ -1,12 +1,489 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
-import { createSeedDatabase, type KinaMallDatabase } from './seedData.ts';
-import type { MarketplaceCategory } from '../src/types/storefront.ts';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createSeedDatabase, type KinaMallDatabase, type StoredUserRecord } from './seedData.ts';
+import { getServerSupabaseDbClient } from './supabase.ts';
+import type {
+  MarketplaceCategory,
+  Order,
+  PlatformConfig,
+  Product,
+  SellerTenant,
+} from '../src/types/storefront.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const DB_FILE = path.resolve(DATA_DIR, 'kinamall-db.json');
+function resolveFallbackDbFile(): string {
+  if (process.env.VERCEL) {
+    return path.join(os.tmpdir(), 'kinamall-db.json');
+  }
+  return path.resolve(process.cwd(), 'data', 'kinamall-db.json');
+}
 
-let memoryDb: KinaMallDatabase | null = null;
+let fallbackDb: KinaMallDatabase | null = null;
+let lastPersistenceMode: 'supabase' | 'fallback_unmigrated' = 'supabase';
+let lastFallbackReason: string | null = null;
+
+export function getPersistenceMode(): 'supabase' | 'fallback_unmigrated' {
+  return lastPersistenceMode;
+}
+
+export function getFallbackReason(): string | null {
+  return lastFallbackReason;
+}
+
+// ============================================================================
+// ROW MAPPERS (PostgreSQL snake_case <-> TypeScript camelCase)
+// ============================================================================
+
+interface PlatformConfigRow {
+  id: number;
+  commission_rate_pct: number | string;
+  free_delivery_threshold_pgk: number | string;
+  allow_new_seller_registration: boolean;
+  featured_headline: string;
+  admin_credential_hash: string;
+}
+
+interface UserRow {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  password_hash: string;
+  role: StoredUserRecord['role'];
+  seller_slug: string | null;
+  default_address: StoredUserRecord['defaultAddress'];
+  saved_product_ids: string[];
+  status: StoredUserRecord['status'];
+  created_at: string;
+}
+
+interface SellerTenantRow {
+  id: string;
+  slug: string;
+  name: string;
+  category: MarketplaceCategory;
+  location: string;
+  plan: SellerTenant['plan'];
+  status: SellerTenant['status'];
+  owner_user_id: string | null;
+  description: string;
+  business_info: SellerTenant['businessInfo'];
+  published_config: SellerTenant['publishedConfig'];
+  draft_config: SellerTenant['draftConfig'];
+  has_unpublished_changes: boolean;
+  custom_domain: SellerTenant['customDomain'];
+  created_at: string;
+  updated_at: string;
+}
+
+interface ProductRow {
+  id: string;
+  seller_id: string;
+  seller_slug: string;
+  seller_name: string;
+  title: string;
+  category: string;
+  marketplace_category: MarketplaceCategory;
+  price: number | string;
+  unit_label: string | null;
+  stock: number;
+  sku: string;
+  featured: boolean;
+  moderation_status: Product['moderationStatus'];
+  rating: number | string;
+  review_count: number;
+  image_url: string | null;
+  visual_variant: Product['visualVariant'];
+  accent_hex: string;
+  description: string;
+  specs: Product['specs'];
+}
+
+interface OrderRow {
+  id: string;
+  order_number: string;
+  customer_id: string | null;
+  customer: Order['customer'];
+  items: Order['items'];
+  seller_subtotals: Order['sellerSubtotals'];
+  total_amount: number | string;
+  status: Order['status'];
+  tracking_history: Order['trackingHistory'];
+  created_at: string;
+}
+
+function toUserModel(r: UserRow): StoredUserRecord {
+  return {
+    id: r.id,
+    fullName: r.full_name,
+    email: r.email,
+    phone: r.phone,
+    passwordHash: r.password_hash,
+    role: r.role,
+    sellerSlug: r.seller_slug || undefined,
+    defaultAddress: r.default_address,
+    savedProductIds: Array.isArray(r.saved_product_ids) ? r.saved_product_ids : [],
+    status: r.status,
+    createdAt: r.created_at,
+  };
+}
+
+function toUserRow(u: StoredUserRecord): UserRow {
+  return {
+    id: u.id,
+    full_name: u.fullName,
+    email: u.email,
+    phone: u.phone,
+    password_hash: u.passwordHash,
+    role: u.role,
+    seller_slug: u.sellerSlug || null,
+    default_address: u.defaultAddress,
+    saved_product_ids: u.savedProductIds,
+    status: u.status,
+    created_at: u.createdAt,
+  };
+}
+
+function toTenantModel(r: SellerTenantRow): SellerTenant {
+  return {
+    id: r.id,
+    slug: r.slug,
+    name: r.name,
+    category: r.category,
+    location: r.location,
+    plan: r.plan,
+    status: r.status,
+    ownerUserId: r.owner_user_id || undefined,
+    description: r.description,
+    businessInfo: r.business_info,
+    publishedConfig: r.published_config,
+    draftConfig: r.draft_config,
+    hasUnpublishedChanges: Boolean(r.has_unpublished_changes),
+    customDomain: r.custom_domain,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+function toTenantRow(t: SellerTenant): SellerTenantRow {
+  return {
+    id: t.id,
+    slug: t.slug,
+    name: t.name,
+    category: t.category,
+    location: t.location,
+    plan: t.plan,
+    status: t.status,
+    owner_user_id: t.ownerUserId || null,
+    description: t.description,
+    business_info: t.businessInfo,
+    published_config: t.publishedConfig,
+    draft_config: t.draftConfig,
+    has_unpublished_changes: t.hasUnpublishedChanges,
+    custom_domain: t.customDomain,
+    created_at: t.createdAt,
+    updated_at: t.updatedAt,
+  };
+}
+
+function toProductModel(r: ProductRow): Product {
+  return {
+    id: r.id,
+    sellerId: r.seller_id,
+    sellerSlug: r.seller_slug,
+    sellerName: r.seller_name,
+    title: r.title,
+    category: r.category,
+    marketplaceCategory: r.marketplace_category,
+    price: Number(r.price),
+    unitLabel: r.unit_label || undefined,
+    stock: Number(r.stock),
+    sku: r.sku,
+    featured: Boolean(r.featured),
+    moderationStatus: r.moderation_status,
+    rating: Number(r.rating),
+    reviewCount: Number(r.review_count),
+    imageUrl: r.image_url || undefined,
+    visualVariant: r.visual_variant,
+    accentHex: r.accent_hex,
+    description: r.description,
+    specs: Array.isArray(r.specs) ? r.specs : [],
+  };
+}
+
+function toProductRow(p: Product): ProductRow {
+  return {
+    id: p.id,
+    seller_id: p.sellerId,
+    seller_slug: p.sellerSlug,
+    seller_name: p.sellerName,
+    title: p.title,
+    category: p.category,
+    marketplace_category: p.marketplaceCategory,
+    price: p.price,
+    unit_label: p.unitLabel || null,
+    stock: p.stock,
+    sku: p.sku,
+    featured: p.featured,
+    moderation_status: p.moderationStatus,
+    rating: p.rating,
+    review_count: p.reviewCount,
+    image_url: p.imageUrl || null,
+    visual_variant: p.visualVariant,
+    accent_hex: p.accentHex,
+    description: p.description,
+    specs: p.specs,
+  };
+}
+
+function toOrderModel(r: OrderRow): Order {
+  return {
+    id: r.id,
+    orderNumber: r.order_number,
+    customerId: r.customer_id || undefined,
+    customer: r.customer,
+    items: Array.isArray(r.items) ? r.items : [],
+    sellerSubtotals: Array.isArray(r.seller_subtotals) ? r.seller_subtotals : [],
+    totalAmount: Number(r.total_amount),
+    status: r.status,
+    trackingHistory: Array.isArray(r.tracking_history) ? r.tracking_history : [],
+    createdAt: r.created_at,
+  };
+}
+
+function toOrderRow(o: Order): OrderRow {
+  return {
+    id: o.id,
+    order_number: o.orderNumber,
+    customer_id: o.customerId || null,
+    customer: o.customer,
+    items: o.items,
+    seller_subtotals: o.sellerSubtotals,
+    total_amount: o.totalAmount,
+    status: o.status,
+    tracking_history: o.trackingHistory,
+    created_at: o.createdAt,
+  };
+}
+
+function isMissingTableError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return (
+    error.code === 'PGRST205' ||
+    error.code === '42P01' ||
+    Boolean(error.message && /could not find the table|does not exist/i.test(error.message))
+  );
+}
+
+// ============================================================================
+// SUPABASE SEED & QUERY LAYER
+// ============================================================================
+
+async function seedSupabaseIfEmpty(client: SupabaseClient, usingServiceRole: boolean): Promise<void> {
+  if (!usingServiceRole) return;
+
+  const { data: existingTenants, error: countErr } = await client
+    .from('seller_tenants')
+    .select('id')
+    .limit(1);
+
+  if (countErr) {
+    if (isMissingTableError(countErr)) {
+      lastFallbackReason = `${countErr.code || 'MISSING'}: ${countErr.message}`;
+      throw new Error('SUPABASE_TABLES_MISSING');
+    }
+    throw new Error(`Supabase tenant check failed: ${countErr.message}`);
+  }
+
+  if ((existingTenants?.length ?? 0) > 0) return;
+
+  // Prefer migrating any existing local data file if available, otherwise fresh PNG seed
+  const localFile = path.resolve(process.cwd(), 'data', 'kinamall-db.json');
+  let seed = createSeedDatabase();
+  try {
+    if (fs.existsSync(localFile)) {
+      const parsed = JSON.parse(fs.readFileSync(localFile, 'utf-8')) as Partial<KinaMallDatabase>;
+      if (Array.isArray(parsed.tenants) && parsed.tenants.length > 0 && Array.isArray(parsed.products)) {
+        seed = {
+          tenants: parsed.tenants,
+          products: parsed.products,
+          orders: Array.isArray(parsed.orders) ? parsed.orders : seed.orders,
+          users: Array.isArray(parsed.users) ? parsed.users : [],
+          adminCredentialHash: typeof parsed.adminCredentialHash === 'string' ? parsed.adminCredentialHash : '',
+          platformConfig: parsed.platformConfig || seed.platformConfig,
+        };
+      }
+    }
+  } catch {
+    // Fallback to clean seed
+  }
+
+  const handleWriteError = (label: string, error: { code?: string; message: string } | null) => {
+    if (!error) return;
+    if (isMissingTableError(error)) {
+      lastFallbackReason = `${error.code || 'MISSING'}: ${error.message}`;
+      throw new Error('SUPABASE_TABLES_MISSING');
+    }
+    throw new Error(`Seed ${label} failed: ${error.message}`);
+  };
+
+  const cfgRes = await client.from('platform_config').upsert(
+    {
+      id: 1,
+      commission_rate_pct: seed.platformConfig.commissionRatePct,
+      free_delivery_threshold_pgk: seed.platformConfig.freeDeliveryThresholdPgk,
+      allow_new_seller_registration: seed.platformConfig.allowNewSellerRegistration,
+      featured_headline: seed.platformConfig.featuredHeadline,
+      admin_credential_hash: seed.adminCredentialHash,
+    },
+    { onConflict: 'id', ignoreDuplicates: true }
+  );
+  handleWriteError('platform_config', cfgRes.error);
+
+  if (seed.users.length > 0) {
+    const userRes = await client
+      .from('users')
+      .upsert(seed.users.map(toUserRow), { onConflict: 'id', ignoreDuplicates: true });
+    handleWriteError('users', userRes.error);
+  }
+
+  const tenantRes = await client
+    .from('seller_tenants')
+    .upsert(seed.tenants.map(toTenantRow), { onConflict: 'id', ignoreDuplicates: true });
+  handleWriteError('seller_tenants', tenantRes.error);
+
+  const prodRes = await client
+    .from('products')
+    .upsert(seed.products.map(toProductRow), { onConflict: 'id', ignoreDuplicates: true });
+  handleWriteError('products', prodRes.error);
+
+  if (seed.orders.length > 0) {
+    const ordRes = await client
+      .from('orders')
+      .upsert(seed.orders.map(toOrderRow), { onConflict: 'id', ignoreDuplicates: true });
+    handleWriteError('orders', ordRes.error);
+  }
+}
+
+async function loadFromSupabase(
+  client: SupabaseClient,
+  usingServiceRole: boolean
+): Promise<KinaMallDatabase> {
+  await seedSupabaseIfEmpty(client, usingServiceRole);
+
+  const [tenantsRes, productsRes, ordersRes, usersRes, configRes] = await Promise.all([
+    client.from('seller_tenants').select('*').order('created_at', { ascending: false }),
+    client.from('products').select('*').order('created_at', { ascending: false }),
+    client.from('orders').select('*').order('created_at', { ascending: false }),
+    client.from('users').select('*').order('created_at', { ascending: false }),
+    client.from('platform_config').select('*').eq('id', 1).maybeSingle(),
+  ]);
+
+  for (const r of [tenantsRes, productsRes, ordersRes, usersRes, configRes]) {
+    if (r.error) {
+      if (isMissingTableError(r.error)) {
+        lastFallbackReason = `${r.error.code || r.status}: ${r.error.message}`;
+        throw new Error('SUPABASE_TABLES_MISSING');
+      }
+      throw new Error(`Supabase query failed: ${r.error.message}`);
+    }
+  }
+
+  const cfgRow = configRes.data as PlatformConfigRow | null;
+  const defaults = createSeedDatabase().platformConfig;
+  const platformConfig: PlatformConfig = cfgRow
+    ? {
+        commissionRatePct: Number(cfgRow.commission_rate_pct),
+        freeDeliveryThresholdPgk: Number(cfgRow.free_delivery_threshold_pgk),
+        allowNewSellerRegistration: Boolean(cfgRow.allow_new_seller_registration),
+        featuredHeadline: cfgRow.featured_headline,
+      }
+    : defaults;
+
+  return {
+    tenants: ((tenantsRes.data || []) as SellerTenantRow[]).map(toTenantModel),
+    products: ((productsRes.data || []) as ProductRow[]).map(toProductModel),
+    orders: ((ordersRes.data || []) as OrderRow[]).map(toOrderModel),
+    users: ((usersRes.data || []) as UserRow[]).map(toUserModel),
+    adminCredentialHash: cfgRow?.admin_credential_hash || '',
+    platformConfig,
+  };
+}
+
+async function syncDiffsToSupabase(
+  client: SupabaseClient,
+  before: KinaMallDatabase,
+  after: KinaMallDatabase
+): Promise<void> {
+  // 1. Platform Config & Admin Hash
+  if (
+    JSON.stringify(before.platformConfig) !== JSON.stringify(after.platformConfig) ||
+    before.adminCredentialHash !== after.adminCredentialHash
+  ) {
+    const res = await client.from('platform_config').upsert(
+      {
+        id: 1,
+        commission_rate_pct: after.platformConfig.commissionRatePct,
+        free_delivery_threshold_pgk: after.platformConfig.freeDeliveryThresholdPgk,
+        allow_new_seller_registration: after.platformConfig.allowNewSellerRegistration,
+        featured_headline: after.platformConfig.featuredHeadline,
+        admin_credential_hash: after.adminCredentialHash,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (res.error) throw new Error(`Failed saving platform_config: ${res.error.message}`);
+  }
+
+  // 2. Users (upsert added/modified)
+  const beforeUsers = new Map(before.users.map((u) => [u.id, JSON.stringify(u)]));
+  const changedUsers = after.users.filter((u) => beforeUsers.get(u.id) !== JSON.stringify(u));
+  if (changedUsers.length > 0) {
+    const res = await client.from('users').upsert(changedUsers.map(toUserRow), { onConflict: 'id' });
+    if (res.error) throw new Error(`Failed saving users: ${res.error.message}`);
+  }
+
+  // 3. Seller Tenants (upsert added/modified)
+  const beforeTenants = new Map(before.tenants.map((t) => [t.id, JSON.stringify(t)]));
+  const changedTenants = after.tenants.filter((t) => beforeTenants.get(t.id) !== JSON.stringify(t));
+  if (changedTenants.length > 0) {
+    const res = await client
+      .from('seller_tenants')
+      .upsert(changedTenants.map(toTenantRow), { onConflict: 'id' });
+    if (res.error) throw new Error(`Failed saving seller_tenants: ${res.error.message}`);
+  }
+
+  // 4. Products (upsert added/modified + delete removed)
+  const beforeProducts = new Map(before.products.map((p) => [p.id, JSON.stringify(p)]));
+  const changedProducts = after.products.filter((p) => beforeProducts.get(p.id) !== JSON.stringify(p));
+  if (changedProducts.length > 0) {
+    const res = await client
+      .from('products')
+      .upsert(changedProducts.map(toProductRow), { onConflict: 'id' });
+    if (res.error) throw new Error(`Failed saving products: ${res.error.message}`);
+  }
+  const afterProductIds = new Set(after.products.map((p) => p.id));
+  const deletedProductIds = before.products
+    .filter((p) => !afterProductIds.has(p.id))
+    .map((p) => p.id);
+  if (deletedProductIds.length > 0) {
+    const res = await client.from('products').delete().in('id', deletedProductIds);
+    if (res.error) throw new Error(`Failed deleting products: ${res.error.message}`);
+  }
+
+  // 5. Orders (upsert added/modified)
+  const beforeOrders = new Map(before.orders.map((o) => [o.id, JSON.stringify(o)]));
+  const changedOrders = after.orders.filter((o) => beforeOrders.get(o.id) !== JSON.stringify(o));
+  if (changedOrders.length > 0) {
+    const res = await client.from('orders').upsert(changedOrders.map(toOrderRow), { onConflict: 'id' });
+    if (res.error) throw new Error(`Failed saving orders: ${res.error.message}`);
+  }
+}
+
+// ============================================================================
+// SAFE TRANSITIONAL FALLBACK (ONLY WHEN SUPABASE TABLES NOT YET CREATED)
+// ============================================================================
 
 function mapLegacyCategory(cat: string): MarketplaceCategory {
   if (cat === 'Fashion') return 'Fashion';
@@ -19,101 +496,109 @@ function mapLegacyCategory(cat: string): MarketplaceCategory {
   return 'More';
 }
 
-function migrateIfNeeded(parsed: Partial<KinaMallDatabase>): KinaMallDatabase {
-  const seed = createSeedDatabase();
-  // If old schema from previous version lacks marketplaceCategory or users, upgrade cleanly
-  const hasNewFields =
-    Array.isArray(parsed.users) &&
-    parsed.platformConfig &&
-    Array.isArray(parsed.products) &&
-    parsed.products.every((p) => Boolean(p.marketplaceCategory));
-
-  if (hasNewFields && Array.isArray(parsed.tenants) && Array.isArray(parsed.orders)) {
-    return parsed as KinaMallDatabase;
-  }
-
-  // Merge existing tenants if present, otherwise refresh seed
-  const tenants = Array.isArray(parsed.tenants)
-    ? parsed.tenants.map((t) => ({
-        ...t,
-        category: mapLegacyCategory(t.category),
-        location: t.location || 'Port Moresby, NCD',
-        status: t.status || 'active',
-      }))
-    : seed.tenants;
-
-  const products =
-    Array.isArray(parsed.products) && parsed.products.some((p) => p.id === 'prod-hh-coffee')
-      ? parsed.products.map((p) => ({
-          ...p,
-          marketplaceCategory: p.marketplaceCategory || mapLegacyCategory(p.category),
-          moderationStatus: p.moderationStatus || 'approved',
-          rating: p.rating || 4.8,
-          reviewCount: p.reviewCount || 12,
-        }))
-      : seed.products;
-
-  const orders = Array.isArray(parsed.orders)
-    ? parsed.orders.map((o) => ({
-        ...o,
-        sellerSubtotals: o.sellerSubtotals.map((s) => ({
-          ...s,
-          payoutStatus: s.payoutStatus || 'Pending',
-        })),
-        trackingHistory: o.trackingHistory || [
-          {
-            status: o.status,
-            note: 'Order recorded in KinaMall system.',
-            timestamp: o.createdAt,
-          },
-        ],
-      }))
-    : seed.orders;
-
-  return {
-    tenants,
-    products,
-    orders,
-    users: Array.isArray(parsed.users) ? parsed.users : [],
-    adminCredentialHash: typeof parsed.adminCredentialHash === 'string' ? parsed.adminCredentialHash : '',
-    platformConfig: parsed.platformConfig || seed.platformConfig,
-  };
-}
-
-function ensureDbLoaded(): KinaMallDatabase {
-  if (memoryDb) return memoryDb;
-
+function loadFallbackDb(): KinaMallDatabase {
+  if (fallbackDb) return fallbackDb;
+  const file = resolveFallbackDbFile();
   try {
-    if (fs.existsSync(DB_FILE)) {
-      const raw = fs.readFileSync(DB_FILE, 'utf-8');
-      const parsed = JSON.parse(raw) as Partial<KinaMallDatabase>;
-      memoryDb = migrateIfNeeded(parsed);
-      persistDb(memoryDb);
-      return memoryDb;
+    if (fs.existsSync(file)) {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8')) as Partial<KinaMallDatabase>;
+      const seed = createSeedDatabase();
+      fallbackDb = {
+        tenants: Array.isArray(parsed.tenants)
+          ? parsed.tenants.map((t) => ({
+              ...t,
+              category: mapLegacyCategory(t.category),
+              location: t.location || 'Port Moresby, NCD',
+              status: t.status || 'active',
+            }))
+          : seed.tenants,
+        products: Array.isArray(parsed.products) ? parsed.products : seed.products,
+        orders: Array.isArray(parsed.orders) ? parsed.orders : seed.orders,
+        users: Array.isArray(parsed.users) ? parsed.users : [],
+        adminCredentialHash:
+          typeof parsed.adminCredentialHash === 'string' ? parsed.adminCredentialHash : '',
+        platformConfig: parsed.platformConfig || seed.platformConfig,
+      };
+      return fallbackDb;
     }
-  } catch (err) {
-    console.warn('Initializing fresh KinaMall database:', err);
+  } catch {
+    // Use seed
+  }
+  fallbackDb = createSeedDatabase();
+  persistFallbackDb(fallbackDb);
+  return fallbackDb;
+}
+
+function persistFallbackDb(db: KinaMallDatabase): void {
+  const file = resolveFallbackDbFile();
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(db, null, 2), 'utf-8');
+  } catch {
+    // Ignore read-only disk environments during transitional fallback
+  }
+}
+
+// ============================================================================
+// PUBLIC DATABASE API
+// ============================================================================
+
+export async function getDb(): Promise<KinaMallDatabase> {
+  const { client, usingServiceRole } = getServerSupabaseDbClient();
+  if (client) {
+    try {
+      const data = await loadFromSupabase(client, usingServiceRole);
+      lastPersistenceMode = 'supabase';
+      lastFallbackReason = null;
+      return data;
+    } catch (err) {
+      if (err instanceof Error && err.message === 'SUPABASE_TABLES_MISSING') {
+        lastPersistenceMode = 'fallback_unmigrated';
+        return loadFallbackDb();
+      }
+      throw err;
+    }
+  }
+  lastPersistenceMode = 'fallback_unmigrated';
+  lastFallbackReason = 'Supabase client not configured on server.';
+  return loadFallbackDb();
+}
+
+export async function updateDb(
+  mutator: (db: KinaMallDatabase) => void | Promise<void>
+): Promise<KinaMallDatabase> {
+  const { client, usingServiceRole } = getServerSupabaseDbClient();
+
+  if (client) {
+    try {
+      const before = await loadFromSupabase(client, usingServiceRole);
+      const after = structuredClone(before);
+      await mutator(after);
+      if (!usingServiceRole) {
+        throw new Error(
+          'SUPABASE_SERVICE_ROLE_KEY must be configured on the server for authenticated database writes under Row Level Security.'
+        );
+      }
+      await syncDiffsToSupabase(client, before, after);
+      lastPersistenceMode = 'supabase';
+      lastFallbackReason = null;
+      return after;
+    } catch (err) {
+      if (err instanceof Error && err.message === 'SUPABASE_TABLES_MISSING') {
+        lastPersistenceMode = 'fallback_unmigrated';
+        const db = loadFallbackDb();
+        await mutator(db);
+        persistFallbackDb(db);
+        return db;
+      }
+      throw err;
+    }
   }
 
-  memoryDb = createSeedDatabase();
-  persistDb(memoryDb);
-  return memoryDb;
-}
-
-export function persistDb(db: KinaMallDatabase): void {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tempFile = `${DB_FILE}.tmp`;
-  fs.writeFileSync(tempFile, JSON.stringify(db, null, 2), 'utf-8');
-  fs.renameSync(tempFile, DB_FILE);
-}
-
-export function getDb(): KinaMallDatabase {
-  return ensureDbLoaded();
-}
-
-export function updateDb(mutator: (db: KinaMallDatabase) => void): KinaMallDatabase {
-  const db = ensureDbLoaded();
-  mutator(db);
-  persistDb(db);
+  lastPersistenceMode = 'fallback_unmigrated';
+  lastFallbackReason = 'Supabase client not configured on server.';
+  const db = loadFallbackDb();
+  await mutator(db);
+  persistFallbackDb(db);
   return db;
 }

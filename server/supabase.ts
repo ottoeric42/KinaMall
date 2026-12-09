@@ -8,7 +8,7 @@ const URL_ENV_CANDIDATES = [
   'KINAMALL_SUPABASE_URL',
 ] as const;
 
-const KEY_ENV_CANDIDATES = [
+const PUBLIC_KEY_ENV_CANDIDATES = [
   'SUPABASE_PUBLISHABLE_KEY',
   'SUPABASE_ANON_KEY',
   'VITE_SUPABASE_PUBLISHABLE_KEY',
@@ -19,6 +19,12 @@ const KEY_ENV_CANDIDATES = [
   'SUPABASE_PUBLIC_KEY',
   'KINAMALL_SUPABASE_PUBLISHABLE_KEY',
   'KINAMALL_SUPABASE_ANON_KEY',
+] as const;
+
+const SERVICE_KEY_ENV_CANDIDATES = [
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'SUPABASE_SECRET_KEY',
+  'KINAMALL_SUPABASE_SERVICE_ROLE_KEY',
 ] as const;
 
 function pickFirstEnv(candidates: readonly string[]): { name: string | null; value: string | null } {
@@ -33,11 +39,12 @@ function pickFirstEnv(candidates: readonly string[]): { name: string | null; val
 
 export function getSupabaseEnvStatus() {
   const detectedEnvNames = Object.keys(process.env)
-    .filter((k) => /supa|publishable/i.test(k))
+    .filter((k) => /supa|publishable|database_url|postgres/i.test(k))
     .sort();
 
   const urlEntry = pickFirstEnv(URL_ENV_CANDIDATES);
-  const keyEntry = pickFirstEnv(KEY_ENV_CANDIDATES);
+  const publicKeyEntry = pickFirstEnv(PUBLIC_KEY_ENV_CANDIDATES);
+  const serviceKeyEntry = pickFirstEnv(SERVICE_KEY_ENV_CANDIDATES);
 
   let urlFormatValid = false;
   let isSupabaseApiDomain = false;
@@ -60,33 +67,48 @@ export function getSupabaseEnvStatus() {
   return {
     detectedEnvNames,
     urlVarName: urlEntry.name,
-    keyVarName: keyEntry.name,
+    keyVarName: publicKeyEntry.name,
+    serviceKeyVarName: serviceKeyEntry.name,
     hasUrl: Boolean(urlEntry.value),
-    hasKey: Boolean(keyEntry.value),
+    hasKey: Boolean(publicKeyEntry.value),
+    hasServiceRoleKey: Boolean(serviceKeyEntry.value),
+    hasDatabaseUrl: Boolean(process.env.DATABASE_URL || process.env.SUPABASE_DB_URL),
     urlFormatValid,
     isSupabaseApiDomain,
     isDashboardUrl,
     hasNonRootPath,
     usesVitePrefix:
-      Boolean(urlEntry.name?.startsWith('VITE_')) || Boolean(keyEntry.name?.startsWith('VITE_')),
-    keyType: keyEntry.value
-      ? keyEntry.value.startsWith('sb_publishable_')
+      Boolean(urlEntry.name?.startsWith('VITE_')) ||
+      Boolean(publicKeyEntry.name?.startsWith('VITE_')),
+    keyType: publicKeyEntry.value
+      ? publicKeyEntry.value.startsWith('sb_publishable_')
         ? 'sb_publishable'
-        : keyEntry.value.startsWith('eyJ')
+        : publicKeyEntry.value.startsWith('eyJ')
           ? 'jwt_anon'
           : 'custom'
       : 'missing',
   };
 }
 
-let cachedClient: SupabaseClient | null = null;
+let cachedPublicClient: SupabaseClient | null = null;
+let cachedAdminClient: SupabaseClient | null = null;
+
+function createServerClient(url: string, key: string): SupabaseClient {
+  return createClient(url, key, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}
 
 export function getServerSupabaseClient(): {
   client: SupabaseClient | null;
   initError: string | null;
 } {
   const urlEntry = pickFirstEnv(URL_ENV_CANDIDATES);
-  const keyEntry = pickFirstEnv(KEY_ENV_CANDIDATES);
+  const keyEntry = pickFirstEnv(PUBLIC_KEY_ENV_CANDIDATES);
 
   if (!urlEntry.value || !keyEntry.value) {
     return {
@@ -96,16 +118,10 @@ export function getServerSupabaseClient(): {
   }
 
   try {
-    if (!cachedClient) {
-      cachedClient = createClient(urlEntry.value, keyEntry.value, {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-          detectSessionInUrl: false,
-        },
-      });
+    if (!cachedPublicClient) {
+      cachedPublicClient = createServerClient(urlEntry.value, keyEntry.value);
     }
-    return { client: cachedClient, initError: null };
+    return { client: cachedPublicClient, initError: null };
   } catch (err) {
     return {
       client: null,
@@ -113,6 +129,58 @@ export function getServerSupabaseClient(): {
     };
   }
 }
+
+/**
+ * Returns a server-side Supabase client preferring SUPABASE_SERVICE_ROLE_KEY / SUPABASE_SECRET_KEY
+ * (bypasses RLS after Express enforces HMAC auth & RBAC), falling back to the publishable key client.
+ */
+export function getServerSupabaseDbClient(): {
+  client: SupabaseClient | null;
+  usingServiceRole: boolean;
+  initError: string | null;
+} {
+  const urlEntry = pickFirstEnv(URL_ENV_CANDIDATES);
+  const serviceEntry = pickFirstEnv(SERVICE_KEY_ENV_CANDIDATES);
+  const publicEntry = pickFirstEnv(PUBLIC_KEY_ENV_CANDIDATES);
+
+  if (!urlEntry.value) {
+    return {
+      client: null,
+      usingServiceRole: false,
+      initError: 'Missing Supabase Project URL.',
+    };
+  }
+
+  if (serviceEntry.value) {
+    try {
+      if (!cachedAdminClient) {
+        cachedAdminClient = createServerClient(urlEntry.value, serviceEntry.value);
+      }
+      return { client: cachedAdminClient, usingServiceRole: true, initError: null };
+    } catch (err) {
+      return {
+        client: null,
+        usingServiceRole: false,
+        initError: err instanceof Error ? err.message : 'Failed to initialize Supabase service client.',
+      };
+    }
+  }
+
+  const pub = getServerSupabaseClient();
+  return {
+    client: pub.client,
+    usingServiceRole: false,
+    initError: pub.initError,
+  };
+}
+
+export const REQUIRED_KINAMALL_TABLES = [
+  'platform_config',
+  'users',
+  'seller_tenants',
+  'products',
+  'orders',
+] as const;
 
 export interface SupabaseDiagnosticResult {
   envStatus: ReturnType<typeof getSupabaseEnvStatus>;
@@ -123,24 +191,12 @@ export interface SupabaseDiagnosticResult {
   authSettingsStatus: number | null;
   authHealthStatus: number | null;
   restRootStatus: number | null;
-  authContentType: string | null;
   supabaseGatewayDetected: boolean;
-  errorCodeHint: string | null;
-  originProbe: {
-    attempted: boolean;
-    authSettingsStatus: number | null;
-    restRootStatus: number | null;
-    restProbeMessage: string | null;
-    sdkTableProbeStatus: number | null;
-    sdkTableProbeCode: string | null;
-    sdkTableProbeMessage: string | null;
-    keyAccepted: boolean;
-  };
-  databaseProbe: {
-    accessible: boolean;
-    status: number | null;
-    code: string | null;
-    message: string | null;
+  schemaStatus: {
+    ready: boolean;
+    existingTables: string[];
+    missingTables: string[];
+    tableStatuses?: Array<{ table: string; exists: boolean; status: number; errorCode: string | null }>;
   };
   geminiEnvPresent: boolean;
   connectivityError: string | null;
@@ -149,8 +205,9 @@ export interface SupabaseDiagnosticResult {
 export async function verifySupabaseConnectivity(): Promise<SupabaseDiagnosticResult> {
   const envStatus = getSupabaseEnvStatus();
   const urlEntry = pickFirstEnv(URL_ENV_CANDIDATES);
-  const keyEntry = pickFirstEnv(KEY_ENV_CANDIDATES);
+  const keyEntry = pickFirstEnv(PUBLIC_KEY_ENV_CANDIDATES);
   const { client, initError } = getServerSupabaseClient();
+  const { client: dbClient } = getServerSupabaseDbClient();
 
   if (!urlEntry.value || !keyEntry.value || !envStatus.urlFormatValid || !client) {
     return {
@@ -162,24 +219,11 @@ export async function verifySupabaseConnectivity(): Promise<SupabaseDiagnosticRe
       authSettingsStatus: null,
       authHealthStatus: null,
       restRootStatus: null,
-      authContentType: null,
       supabaseGatewayDetected: false,
-      errorCodeHint: null,
-      originProbe: {
-        attempted: false,
-        authSettingsStatus: null,
-        restRootStatus: null,
-        restProbeMessage: null,
-        sdkTableProbeStatus: null,
-        sdkTableProbeCode: null,
-        sdkTableProbeMessage: null,
-        keyAccepted: false,
-      },
-      databaseProbe: {
-        accessible: false,
-        status: null,
-        code: null,
-        message: null,
+      schemaStatus: {
+        ready: false,
+        existingTables: [],
+        missingTables: [...REQUIRED_KINAMALL_TABLES],
       },
       geminiEnvPresent: Boolean(process.env.GEMINI_API_KEY),
       connectivityError:
@@ -192,47 +236,35 @@ export async function verifySupabaseConnectivity(): Promise<SupabaseDiagnosticRe
   }
 
   const baseUrl = urlEntry.value.replace(/\/+$/, '');
-  const originUrl = new URL(urlEntry.value).origin;
   const apiKey = keyEntry.value;
 
   let authSettingsStatus: number | null = null;
   let authHealthStatus: number | null = null;
   let restRootStatus: number | null = null;
-  let authContentType: string | null = null;
   let supabaseGatewayDetected = false;
-  let errorCodeHint: string | null = null;
   let reachable = false;
   let keyAccepted = false;
   let connectivityError: string | null = null;
-  const originProbe = {
-    attempted: false,
-    authSettingsStatus: null as number | null,
-    restRootStatus: null as number | null,
-    restProbeMessage: null as string | null,
-    sdkTableProbeStatus: null as number | null,
-    sdkTableProbeCode: null as string | null,
-    sdkTableProbeMessage: null as string | null,
-    keyAccepted: false,
-  };
-  const databaseProbe = {
-    accessible: false,
-    status: null as number | null,
-    code: null as string | null,
-    message: null as string | null,
-  };
+  const existingTables: string[] = [];
+  const missingTables: string[] = [];
+  let tableStatuses: Array<{ table: string; exists: boolean; status: number; errorCode: string | null }> = [];
 
   try {
-    // 1. Safe read-only check against Supabase Auth settings endpoint
-    const authRes = await fetch(`${baseUrl}/auth/v1/settings`, {
-      method: 'GET',
-      headers: {
-        apikey: apiKey,
-        Accept: 'application/json',
-      },
-      signal: AbortSignal.timeout(8000),
-    });
+    const [authRes, healthRes] = await Promise.all([
+      fetch(`${baseUrl}/auth/v1/settings`, {
+        method: 'GET',
+        headers: { apikey: apiKey, Accept: 'application/json' },
+        signal: AbortSignal.timeout(8000),
+      }),
+      fetch(`${baseUrl}/auth/v1/health`, {
+        method: 'GET',
+        headers: { apikey: apiKey },
+        signal: AbortSignal.timeout(8000),
+      }),
+    ]);
+
     authSettingsStatus = authRes.status;
-    authContentType = authRes.headers.get('content-type');
+    authHealthStatus = healthRes.status;
     supabaseGatewayDetected = Boolean(
       authRes.headers.get('sb-gateway-version') ||
         authRes.headers.get('x-supabase-api-version') ||
@@ -240,31 +272,6 @@ export async function verifySupabaseConnectivity(): Promise<SupabaseDiagnosticRe
     );
     reachable = true;
 
-    let authJson: Record<string, unknown> | null = null;
-    if (authContentType?.includes('application/json')) {
-      try {
-        authJson = (await authRes.json()) as Record<string, unknown>;
-      } catch {
-        authJson = null;
-      }
-    }
-
-    // 2. Safe read-only check against Auth health endpoint
-    const healthRes = await fetch(`${baseUrl}/auth/v1/health`, {
-      method: 'GET',
-      headers: { apikey: apiKey },
-      signal: AbortSignal.timeout(8000),
-    });
-    authHealthStatus = healthRes.status;
-    if (
-      healthRes.headers.get('sb-gateway-version') ||
-      healthRes.headers.get('x-supabase-api-version') ||
-      healthRes.headers.get('x-kong-upstream-latency')
-    ) {
-      supabaseGatewayDetected = true;
-    }
-
-    // 3. Safe read-only check against PostgREST OpenAPI root
     const restHeaders: Record<string, string> = {
       apikey: apiKey,
       Accept: 'application/openapi+json',
@@ -278,83 +285,45 @@ export async function verifySupabaseConnectivity(): Promise<SupabaseDiagnosticRe
       signal: AbortSignal.timeout(8000),
     });
     restRootStatus = restRes.status;
-    if (
-      restRes.headers.get('sb-gateway-version') ||
-      restRes.headers.get('x-supabase-api-version') ||
-      restRes.headers.get('x-kong-upstream-latency')
-    ) {
-      supabaseGatewayDetected = true;
-    }
 
-    if (authJson && typeof authJson.error_code === 'string') {
-      errorCodeHint = authJson.error_code;
-    } else if (authJson && typeof authJson.msg === 'string') {
-      errorCodeHint = authJson.msg.slice(0, 80);
-    }
+    if (authRes.status === 200) {
+      const probeClient = dbClient || client;
+      tableStatuses = await Promise.all(
+        REQUIRED_KINAMALL_TABLES.map(async (table) => {
+          const r = await probeClient.from(table).select('id').limit(1);
+          const missing =
+            r.error?.code === 'PGRST205' ||
+            r.error?.code === '42P01' ||
+            r.status === 404 ||
+            Boolean(r.error?.message && /could not find the table|does not exist/i.test(r.error.message));
+          const exists = !missing && !r.error && r.status >= 200 && r.status < 300;
+          return {
+            table,
+            exists,
+            status: r.status,
+            errorCode: r.error?.code || null,
+          };
+        })
+      );
+      for (const c of tableStatuses) {
+        if (c.exists) existingTables.push(c.table);
+        else missingTables.push(c.table);
+      }
 
-    if (!envStatus.hasNonRootPath && authRes.status === 200) {
-      const sdkProbe = await client.from('__kinamall_probe_nonexistent__').select('id').limit(1);
-      databaseProbe.status = sdkProbe.status;
-      databaseProbe.code = sdkProbe.error?.code || null;
-      databaseProbe.message = sdkProbe.error?.message || null;
-      databaseProbe.accessible =
-        sdkProbe.status === 200 || sdkProbe.error?.code === 'PGRST205' || sdkProbe.status === 404;
-
-      if (restRes.status === 200 || databaseProbe.accessible) {
+      if (restRes.status === 200 || existingTables.length > 0) {
         keyAccepted = true;
       } else {
-        keyAccepted = false;
-        connectivityError = sdkProbe.error?.message || 'Supabase rejected the configured API key.';
+        const probe = await client.from('__kinamall_probe_nonexistent__').select('id').limit(1);
+        keyAccepted =
+          probe.error?.code === 'PGRST205' ||
+          probe.status === 404 ||
+          probe.status === 200;
+        if (!keyAccepted && !connectivityError) {
+          connectivityError = `PostgREST probe returned HTTP ${probe.status}${probe.error?.code ? ` (${probe.error.code})` : ''}.`;
+        }
       }
     } else {
-      if (envStatus.hasNonRootPath && envStatus.isSupabaseApiDomain) {
-        originProbe.attempted = true;
-        const originClient = createClient(originUrl, apiKey, {
-          auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-        });
-        const [pAuthRes, pRestRes, pSdkRes] = await Promise.all([
-          fetch(`${originUrl}/auth/v1/settings`, {
-            method: 'GET',
-            headers: { apikey: apiKey, Accept: 'application/json' },
-            signal: AbortSignal.timeout(8000),
-          }),
-          fetch(`${originUrl}/rest/v1/`, {
-            method: 'GET',
-            headers: restHeaders,
-            signal: AbortSignal.timeout(8000),
-          }),
-          originClient.from('__kinamall_probe_nonexistent__').select('id').limit(1),
-        ]);
-        originProbe.authSettingsStatus = pAuthRes.status;
-        originProbe.restRootStatus = pRestRes.status;
-        try {
-          const restBody = (await pRestRes.json()) as { message?: string; hint?: string };
-          originProbe.restProbeMessage = restBody.message || null;
-        } catch {
-          originProbe.restProbeMessage = null;
-        }
-        originProbe.sdkTableProbeStatus = pSdkRes.status;
-        originProbe.sdkTableProbeCode = pSdkRes.error?.code || null;
-        originProbe.sdkTableProbeMessage = pSdkRes.error?.message || null;
-        originProbe.keyAccepted =
-          pAuthRes.status === 200 &&
-          (pRestRes.status === 200 || pSdkRes.error?.code === 'PGRST205' || pSdkRes.status === 404);
-      }
-
-      if (
-        authRes.status === 401 ||
-        authRes.status === 403 ||
-        restRes.status === 401 ||
-        restRes.status === 403
-      ) {
-        keyAccepted = false;
-        connectivityError = `Supabase rejected the configured API key (auth HTTP ${authRes.status}, rest HTTP ${restRes.status}).`;
-      } else if (envStatus.isDashboardUrl || envStatus.hasNonRootPath || !envStatus.isSupabaseApiDomain) {
-        connectivityError =
-          'The configured URL returned HTTP 404 because it contains an extra path beyond the root Project URL (https://<project-ref>.supabase.co).';
-      } else {
-        connectivityError = `Supabase endpoints returned HTTP ${authRes.status} (auth settings) and HTTP ${restRes.status} (rest root). The project may be paused, deleted, or misconfigured.`;
-      }
+      connectivityError = `Supabase returned HTTP ${authRes.status} on /auth/v1/settings.`;
     }
   } catch (err) {
     connectivityError = err instanceof Error ? err.message : 'Network error reaching Supabase project.';
@@ -369,11 +338,13 @@ export async function verifySupabaseConnectivity(): Promise<SupabaseDiagnosticRe
     authSettingsStatus,
     authHealthStatus,
     restRootStatus,
-    authContentType,
     supabaseGatewayDetected,
-    errorCodeHint,
-    originProbe,
-    databaseProbe,
+    schemaStatus: {
+      ready: existingTables.length === REQUIRED_KINAMALL_TABLES.length && missingTables.length === 0,
+      existingTables,
+      missingTables,
+      tableStatuses,
+    },
     geminiEnvPresent: Boolean(process.env.GEMINI_API_KEY),
     connectivityError,
   };
