@@ -276,6 +276,52 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
         }
       }
 
+      if (authMode === 'login') {
+        const supabase = getBrowserSupabaseClient();
+        if (supabase) {
+          const trimmedEmail = email.trim().toLowerCase();
+          const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+            email: trimmedEmail,
+            password,
+          });
+
+          if (signInError) {
+            if (/email not confirmed/i.test(signInError.message)) {
+              setPendingVerificationEmail(trimmedEmail);
+              throw new Error(
+                'Please verify your email address before signing in. Check your inbox for the verification link.'
+              );
+            }
+            if (/invalid login credentials|invalid email or password/i.test(signInError.message)) {
+              throw new Error('Invalid email or password. Please check your credentials.');
+            }
+            throw new Error(signInError.message);
+          }
+
+          if (!signInData.session || !signInData.user) {
+            throw new Error('Sign in did not return an active session.');
+          }
+
+          const sessionRes = await fetch('/api/auth/supabase-session', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${signInData.session.access_token}`,
+            },
+          });
+          const sessionData = await sessionRes.json();
+          if (!sessionRes.ok) {
+            throw new Error(sessionData.error || 'Could not load customer profile.');
+          }
+
+          setPendingVerificationEmail(null);
+          onAuthSuccess(sessionData.token, sessionData.user);
+          setPassword('');
+          setConfirmPassword('');
+          return;
+        }
+      }
+
       const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const payload =
         authMode === 'login'

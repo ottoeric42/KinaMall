@@ -11,6 +11,7 @@ import { SellerDashboardView } from './components/SellerDashboardView.tsx';
 import { SellerOnboardingModal } from './components/SellerOnboardingModal.tsx';
 import { StorefrontRenderer } from './components/StorefrontRenderer.tsx';
 import { ThemeCustomizerStudio } from './components/ThemeCustomizerStudio.tsx';
+import { getBrowserSupabaseClient } from './lib/supabase.ts';
 import type {
   CartItem,
   MarketplaceCategory,
@@ -147,6 +148,72 @@ export default function App() {
   useEffect(() => {
     loadEcosystemData();
   }, [loadEcosystemData]);
+
+  // Supabase Auth session listener & persistence across page refreshes / browser reopen
+  useEffect(() => {
+    const supabase = getBrowserSupabaseClient();
+    if (!supabase) return;
+
+    let mounted = true;
+
+    // Check active session on mount
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
+      if (!session || !mounted) return;
+      try {
+        const res = await fetch('/api/auth/supabase-session', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.access_token}`,
+          },
+        });
+        if (res.ok && mounted) {
+          const data = await res.json();
+          if (data.token && data.user) {
+            setAuthToken(data.token);
+            setCurrentUser(data.user);
+          }
+        }
+      } catch {
+        // Ignore network error during initial session check
+      }
+    });
+
+    // Listen to sign in, sign out, and token refresh events
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (!mounted) return;
+      if (event === 'SIGNED_IN' && session) {
+        try {
+          const res = await fetch('/api/auth/supabase-session', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${session.access_token}`,
+            },
+          });
+          if (res.ok && mounted) {
+            const data = await res.json();
+            if (data.token && data.user) {
+              setAuthToken(data.token);
+              setCurrentUser(data.user);
+            }
+          }
+        } catch {
+          // Ignore
+        }
+      } else if (event === 'SIGNED_OUT') {
+        setAuthToken(null);
+        setCurrentUser(null);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   const activeStoreTenant = useMemo(
     () => tenants.find((t) => t.slug === activeSlug) || null,
@@ -331,7 +398,15 @@ export default function App() {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    const supabase = getBrowserSupabaseClient();
+    if (supabase) {
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        // Ignore signout error
+      }
+    }
     setAuthToken(null);
     setCurrentUser(null);
   };
