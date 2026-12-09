@@ -19,23 +19,26 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 CREATE INDEX IF NOT EXISTS idx_profiles_email ON public.profiles (email);
 CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles (role);
 
--- Allow orders.customer_id to reference either legacy public.users(id) or Supabase Auth public.profiles(id)
+-- Preserve existing orders.customer_id and orders_customer_id_fkey for legacy public.users(id) relationships.
+-- Link Supabase Auth profile orders separately via a nullable orders.profile_id column.
 DO $$
 BEGIN
   IF EXISTS (
-    SELECT 1 FROM information_schema.table_constraints
-    WHERE constraint_schema = 'public'
+    SELECT 1
+    FROM information_schema.tables
+    WHERE table_schema = 'public'
       AND table_name = 'orders'
-      AND constraint_name = 'orders_customer_id_fkey'
   ) THEN
-    ALTER TABLE public.orders DROP CONSTRAINT orders_customer_id_fkey;
+    ALTER TABLE public.orders
+      ADD COLUMN IF NOT EXISTS profile_id UUID REFERENCES public.profiles (id) ON DELETE SET NULL;
+    CREATE INDEX IF NOT EXISTS idx_orders_profile_id ON public.orders (profile_id);
   END IF;
 END $$;
 
 -- 2. Enable Row Level Security
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
--- Customers can read only their own profile row
+-- Users can read only their own profile row
 DROP POLICY IF EXISTS "Users can view own profile" ON public.profiles;
 CREATE POLICY "Users can view own profile"
   ON public.profiles
@@ -43,7 +46,7 @@ CREATE POLICY "Users can view own profile"
   TO authenticated
   USING (auth.uid() = id);
 
--- Customers can insert only their own profile row and only with role = 'customer'
+-- Customers can insert only their own profile row with non-privileged customer defaults
 DROP POLICY IF EXISTS "Customers can insert own customer profile" ON public.profiles;
 CREATE POLICY "Customers can insert own customer profile"
   ON public.profiles
@@ -53,22 +56,20 @@ CREATE POLICY "Customers can insert own customer profile"
     auth.uid() = id
     AND role = 'customer'
     AND status = 'active'
+    AND seller_slug IS NULL
   );
 
--- Customers can update only their own permitted profile fields and cannot change their role or status
+-- Non-recursive UPDATE policy restricting updates to the authenticated user's own profile.
+-- Protected columns (role, status, email, seller_slug) are enforced by trg_profiles_immutable_role.
 DROP POLICY IF EXISTS "Users can update own non-privileged profile fields" ON public.profiles;
 CREATE POLICY "Users can update own non-privileged profile fields"
   ON public.profiles
   FOR UPDATE
   TO authenticated
   USING (auth.uid() = id)
-  WITH CHECK (
-    auth.uid() = id
-    AND role = (SELECT p.role FROM public.profiles p WHERE p.id = auth.uid())
-    AND status = (SELECT p.status FROM public.profiles p WHERE p.id = auth.uid())
-  );
+  WITH CHECK (auth.uid() = id);
 
--- 3. Defense-in-depth trigger preventing non-service-role clients from altering role, status, or email
+-- 3. Trigger protecting role, status, email, and seller_slug from authenticated client updates
 CREATE OR REPLACE FUNCTION public.prevent_profile_privilege_escalation()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -76,7 +77,8 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  -- auth.uid() is NULL for service_role / postgres admin operations, non-NULL for authenticated JWT requests
+  -- auth.uid() is NULL for service_role / postgres admin operations, non-NULL for authenticated JWT requests.
+  -- Explicitly qualified as auth.uid() because search_path is set to public.
   IF auth.uid() IS NOT NULL THEN
     NEW.role := OLD.role;
     NEW.status := OLD.status;
@@ -117,14 +119,16 @@ BEGIN
     email,
     phone,
     role,
+    seller_slug,
     status
   )
   VALUES (
     NEW.id,
     meta_name,
-    LOWER(COALESCE(NEW.email, '')),
+    LOWER(COALESCE(NULLIF(TRIM(NEW.email), ''), NEW.id::text || '@kinamall.local')),
     meta_phone,
     'customer',
+    NULL,
     'active'
   )
   ON CONFLICT (id) DO UPDATE

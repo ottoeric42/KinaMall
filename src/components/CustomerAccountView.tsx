@@ -16,6 +16,7 @@ import {
   User,
 } from 'lucide-react';
 import { formatKina, MARKETPLACE_CATEGORIES } from '../config/themes.ts';
+import { getBrowserSupabaseClient } from '../lib/supabase.ts';
 import type {
   MarketplaceCategory,
   Order,
@@ -156,11 +157,26 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   const handleResendVerification = async (targetEmail: string) => {
     setResendBusy(true);
     setAuthError(null);
+    const cleanedEmail = targetEmail.trim().toLowerCase();
     try {
+      const supabase = getBrowserSupabaseClient();
+      if (supabase) {
+        const { error } = await supabase.auth.resend({
+          type: 'signup',
+          email: cleanedEmail,
+          options: {
+            emailRedirectTo: window.location.origin,
+          },
+        });
+        if (error) throw new Error(error.message);
+        setAuthSuccess('Verification email sent. Please check your inbox and spam folder.');
+        return;
+      }
+
       const res = await fetch('/api/auth/resend-verification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: targetEmail.trim().toLowerCase() }),
+        body: JSON.stringify({ email: cleanedEmail }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not resend verification email.');
@@ -187,6 +203,79 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
 
     setAuthBusy(true);
     try {
+      if (authMode === 'register' && registerRole === 'customer') {
+        const supabase = getBrowserSupabaseClient();
+        if (supabase) {
+          const trimmedName = fullName.trim();
+          const trimmedEmail = email.trim().toLowerCase();
+          const trimmedPhone = phone.trim();
+
+          const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+            email: trimmedEmail,
+            password,
+            options: {
+              data: {
+                full_name: trimmedName,
+                phone: trimmedPhone,
+              },
+              emailRedirectTo: window.location.origin,
+            },
+          });
+
+          if (signUpError) {
+            if (
+              /already registered|already exists|user_already_exists/i.test(signUpError.message) ||
+              signUpError.status === 422
+            ) {
+              throw new Error(
+                'An account with this email address is already registered. Please sign in instead.'
+              );
+            }
+            throw new Error(signUpError.message);
+          }
+
+          if (!signUpData.user) {
+            throw new Error('Registration did not return a user record from Supabase Auth.');
+          }
+
+          // Supabase returns an empty identities array when confirmation is enabled for an existing email
+          if (Array.isArray(signUpData.user.identities) && signUpData.user.identities.length === 0) {
+            throw new Error(
+              'An account with this email address is already registered. Please sign in instead.'
+            );
+          }
+
+          const session = signUpData.session;
+          if (!session || !signUpData.user.email_confirmed_at) {
+            setPendingVerificationEmail(trimmedEmail);
+            setAuthSuccess(
+              'Account created! We sent a verification link to your email address. Please verify your email before signing in.'
+            );
+            setPassword('');
+            setConfirmPassword('');
+            return;
+          }
+
+          const sessionRes = await fetch('/api/auth/supabase-session', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${session.access_token}`,
+            },
+          });
+          const sessionData = await sessionRes.json();
+          if (!sessionRes.ok) {
+            throw new Error(sessionData.error || 'Could not initialize customer session.');
+          }
+
+          setPendingVerificationEmail(null);
+          onAuthSuccess(sessionData.token, sessionData.user);
+          setPassword('');
+          setConfirmPassword('');
+          return;
+        }
+      }
+
       const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const payload =
         authMode === 'login'

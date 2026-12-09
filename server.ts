@@ -528,20 +528,33 @@ export function createApiApp(): express.Express {
           return;
         }
 
-        const profileResult = await upsertCustomerProfile({
-          id: signUpData.user.id,
-          fullName,
-          email,
-          phone: rawPhone,
-        });
-
-        if (profileResult.tableMissing || !profileResult.profile) {
+        const existingProfile = await findProfileById(signUpData.user.id);
+        if (existingProfile.tableMissing) {
           res.status(503).json({
             error:
               'Customer account was created in Supabase Auth, but public.profiles table is missing. Apply supabase/migrations/002_profiles_supabase_auth.sql in Supabase SQL Editor.',
             code: 'PROFILES_TABLE_MISSING',
           });
           return;
+        }
+
+        let customerProfile = existingProfile.profile;
+        if (!customerProfile) {
+          const fallbackCreated = await upsertCustomerProfile({
+            id: signUpData.user.id,
+            fullName,
+            email,
+            phone: rawPhone,
+          });
+          if (fallbackCreated.tableMissing || !fallbackCreated.profile) {
+            res.status(503).json({
+              error:
+                'Customer account was created in Supabase Auth, but public.profiles table is missing. Apply supabase/migrations/002_profiles_supabase_auth.sql in Supabase SQL Editor.',
+              code: 'PROFILES_TABLE_MISSING',
+            });
+            return;
+          }
+          customerProfile = fallbackCreated.profile;
         }
 
         const requiresEmailVerification =
@@ -552,14 +565,14 @@ export function createApiApp(): express.Express {
             requiresEmailVerification: true,
             message:
               'Account created! We sent a verification link to your email address. Please verify your email before signing in.',
-            user: profileResult.profile,
+            user: customerProfile,
           });
           return;
         }
 
         const token = signSessionToken({
-          userId: profileResult.profile.id,
-          email: profileResult.profile.email,
+          userId: customerProfile.id,
+          email: customerProfile.email,
           role: 'customer',
         });
 
@@ -567,7 +580,7 @@ export function createApiApp(): express.Express {
           requiresEmailVerification: false,
           message: 'Customer account created and signed in.',
           token,
-          user: profileResult.profile,
+          user: customerProfile,
         });
         return;
       }
@@ -701,6 +714,78 @@ export function createApiApp(): express.Express {
       res.json({
         message: 'Verification email sent. Please check your inbox and spam folder.',
       });
+    })
+  );
+
+  app.post(
+    '/api/auth/supabase-session',
+    asyncRoute(async (req, res) => {
+      const authHeader = req.headers.authorization;
+      const accessToken =
+        authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (!accessToken) {
+        res.status(401).json({ error: 'Supabase access token is required.' });
+        return;
+      }
+
+      const { client: authClient, initError } = createServerSupabaseAuthClient();
+      if (!authClient) {
+        res.status(503).json({ error: initError || 'Supabase Auth is not configured on the server.' });
+        return;
+      }
+
+      const { data: userData, error: userError } = await authClient.auth.getUser(accessToken);
+      if (userError || !userData.user) {
+        res.status(401).json({ error: 'Invalid or expired Supabase Auth session.' });
+        return;
+      }
+
+      const authUser = userData.user;
+      const existing = await findProfileById(authUser.id);
+      if (existing.tableMissing) {
+        res.status(503).json({
+          error:
+            'Customer profiles table is missing in Supabase. Apply supabase/migrations/002_profiles_supabase_auth.sql.',
+          code: 'PROFILES_TABLE_MISSING',
+        });
+        return;
+      }
+
+      let profile = existing.profile;
+      if (!profile) {
+        const meta = (authUser.user_metadata || {}) as Record<string, unknown>;
+        const userEmail = (authUser.email || '').toLowerCase();
+        const fallbackName =
+          typeof meta.full_name === 'string' && meta.full_name.trim()
+            ? meta.full_name.trim()
+            : userEmail.split('@')[0] || 'KinaMall Customer';
+        const fallbackPhone = typeof meta.phone === 'string' ? meta.phone.trim() : '';
+        const created = await upsertCustomerProfile({
+          id: authUser.id,
+          fullName: fallbackName,
+          email: userEmail,
+          phone: fallbackPhone,
+        });
+        if (created.tableMissing || !created.profile) {
+          res.status(503).json({ error: 'Could not load customer profile.' });
+          return;
+        }
+        profile = created.profile;
+      }
+
+      if (profile.status === 'suspended') {
+        res.status(403).json({ error: 'This account has been suspended.' });
+        return;
+      }
+
+      const token = signSessionToken({
+        userId: profile.id,
+        email: profile.email,
+        role: profile.role,
+        sellerSlug: profile.sellerSlug,
+      });
+
+      res.json({ token, user: profile });
     })
   );
 
