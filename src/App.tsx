@@ -447,7 +447,12 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-2 bg-white text-slate-700">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-white px-4 text-slate-700">
+        <img
+          src="/assets/aistudio/133f538b-e12b-4b2c-92de-dc3bdbe7d20c_d52d9f98.png"
+          alt="KinaMall official logo"
+          className="h-20 w-20 sm:h-24 sm:w-24 rounded-2xl object-contain shadow-sm"
+        />
         <div className="text-xl font-bold tracking-tight text-[#B91C2B]">KinaMall</div>
         <p className="text-xs text-slate-500">Loading PNG Marketplace &amp; Seller Storefronts...</p>
       </div>
@@ -483,6 +488,12 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 rounded-md bg-[#B91C2B] px-2.5 py-1 font-medium text-white hover:bg-[#991522] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  <img
+                    src="/kinamall-symbol.png"
+                    alt=""
+                    aria-hidden="true"
+                    className="h-4 w-4 rounded-xs object-contain"
+                  />
                   KinaMall Marketplace
                 </button>
                 <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-slate-300">

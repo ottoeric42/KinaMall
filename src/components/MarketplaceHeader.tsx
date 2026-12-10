@@ -60,16 +60,23 @@ export const MarketplaceHeader: React.FC<MarketplaceHeaderProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('home')}
-            className="flex flex-col text-left whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-2 text-left whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <span
-              className="text-xl font-bold tracking-tight text-white md:text-2xl leading-none"
-              style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
-            >
-              KinaMall
-            </span>
-            <span className="mt-0.5 text-[10px] font-medium tracking-wide text-red-100 md:text-[11px]">
-              Buy • Sell • Support PNG
+            <img
+              src="/assets/aistudio/133f538b-e12b-4b2c-92de-dc3bdbe7d20c_d52d9f98.png"
+              alt="KinaMall official logo"
+              className="h-8 w-8 sm:h-9 sm:w-9 md:h-10 md:w-10 shrink-0 rounded-lg object-contain"
+            />
+            <span className="flex flex-col">
+              <span
+                className="text-lg font-bold tracking-tight text-white sm:text-xl md:text-2xl leading-none"
+                style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
+              >
+                KinaMall
+              </span>
+              <span className="mt-0.5 text-[10px] font-medium tracking-wide text-red-100 md:text-[11px]">
+                Buy • Sell • Support PNG
+              </span>
             </span>
           </button>
 

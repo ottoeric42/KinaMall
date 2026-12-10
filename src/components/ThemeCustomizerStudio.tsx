@@ -177,9 +177,11 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
         <div className="rounded-2xl border border-slate-200 bg-white p-6 md:p-8">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-50 text-[#B91C2B]">
-                <Lock className="h-5 w-5" />
-              </div>
+              <img
+                src="/kinamall-symbol.png"
+                alt="KinaMall symbol"
+                className="h-10 w-10 shrink-0 rounded-xl object-contain"
+              />
               <div>
                 <h1 className="text-lg font-bold text-slate-900">Store Builder Sign-In</h1>
                 <p className="text-xs text-slate-500">

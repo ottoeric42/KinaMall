@@ -206,9 +206,19 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
             <div className="mx-auto grid max-w-7xl grid-cols-1 items-stretch gap-6 px-4 py-6 md:grid-cols-12 md:px-6 md:py-10">
               <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 md:col-span-6 md:p-8">
                 <div>
-                  <p className="text-xs font-semibold tracking-wide text-[#B91C2B]">
-                    Buy • Sell • Support PNG
-                  </p>
+                  <div className="flex items-center gap-2.5">
+                    <img
+                      src="/assets/aistudio/133f538b-e12b-4b2c-92de-dc3bdbe7d20c_d52d9f98.png"
+                      alt="KinaMall official logo"
+                      className="h-11 w-11 md:h-12 md:w-12 shrink-0 rounded-xl object-contain"
+                    />
+                    <div>
+                      <p className="text-xs font-bold tracking-tight text-slate-900">KinaMall PNG</p>
+                      <p className="text-xs font-semibold tracking-wide text-[#B91C2B]">
+                        Buy • Sell • Support PNG
+                      </p>
+                    </div>
+                  </div>
                   <h1
                     className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl md:text-4xl"
                     style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
@@ -851,13 +861,20 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
       {/* Footer */}
       <footer className="mt-10 border-t border-slate-200 bg-slate-50">
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 px-4 py-8 md:flex-row md:items-center md:px-6">
-          <div>
-            <p className="text-sm font-bold text-slate-900">
-              KinaMall <span className="font-normal text-slate-500">· Buy • Sell • Support PNG</span>
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              Multi-vendor PNG marketplace &amp; independent seller storefront platform.
-            </p>
+          <div className="flex items-center gap-3">
+            <img
+              src="/assets/aistudio/133f538b-e12b-4b2c-92de-dc3bdbe7d20c_d52d9f98.png"
+              alt="KinaMall official logo"
+              className="h-10 w-10 shrink-0 rounded-lg object-contain"
+            />
+            <div>
+              <p className="text-sm font-bold text-slate-900">
+                KinaMall <span className="font-normal text-slate-500">· Buy • Sell • Support PNG</span>
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Multi-vendor PNG marketplace &amp; independent seller storefront platform.
+              </p>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <button

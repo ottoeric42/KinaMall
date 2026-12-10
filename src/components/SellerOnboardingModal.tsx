@@ -94,9 +94,11 @@ export const SellerOnboardingModal: React.FC<SellerOnboardingModalProps> = ({
       <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-red-50 text-[#B91C2B]">
-              <Store className="h-4 w-4" aria-hidden="true" />
-            </div>
+            <img
+              src="/kinamall-symbol.png"
+              alt="KinaMall symbol"
+              className="h-9 w-9 shrink-0 rounded-lg object-contain"
+            />
             <div>
               <h2 id="register-seller-title" className="text-lg font-bold">
                 Launch PNG Seller Storefront

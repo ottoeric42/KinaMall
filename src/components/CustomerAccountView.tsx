@@ -454,12 +454,21 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
               </button>
             </div>
 
-            <h1 className="mt-5 text-xl font-bold text-slate-900">
-              {authMode === 'login' ? 'Sign in to KinaMall' : 'Create your KinaMall account'}
-            </h1>
-            <p className="mt-1 text-xs text-slate-500">
-              Access your order history, live tracking, saved items, or seller storefront dashboard.
-            </p>
+            <div className="mt-5 flex items-center gap-3">
+              <img
+                src="/assets/aistudio/133f538b-e12b-4b2c-92de-dc3bdbe7d20c_d52d9f98.png"
+                alt="KinaMall official logo"
+                className="h-12 w-12 shrink-0 rounded-xl object-contain"
+              />
+              <div>
+                <h1 className="text-xl font-bold text-slate-900">
+                  {authMode === 'login' ? 'Sign in to KinaMall' : 'Create your KinaMall account'}
+                </h1>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Access your order history, live tracking, saved items, or seller storefront dashboard.
+                </p>
+              </div>
+            </div>
 
             {authSuccess && (
               <div
