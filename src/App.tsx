@@ -52,6 +52,8 @@ export default function App() {
   // Session Bearer token and authenticated user stay strictly in React memory
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<PublicUser | null>(null);
+  const [preferredAuthMode, setPreferredAuthMode] = useState<'login' | 'register'>('login');
+  const [authModeRequestKey, setAuthModeRequestKey] = useState(0);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -284,6 +286,12 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const navigateToAuthMode = (mode: 'login' | 'register') => {
+    setPreferredAuthMode(mode);
+    setAuthModeRequestKey((prev) => prev + 1);
+    navigateToMarketplaceTab('account');
+  };
+
   const navigateToBuilder = (slug: string) => {
     setSelectedSellerSlug(slug);
     navigateToMarketplaceTab('builder');
@@ -514,12 +522,14 @@ export default function App() {
         <>
           <MarketplaceHeader
             activeTab={activeTab}
+            authMode={preferredAuthMode}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             onSearchSubmit={() => navigateToMarketplaceTab('search')}
             cartCount={cartCount}
             onOpenCart={() => setCartOpen(true)}
             onNavigate={navigateToMarketplaceTab}
+            onNavigateAuth={navigateToAuthMode}
             currentUser={currentUser}
           />
 
@@ -550,6 +560,8 @@ export default function App() {
                 authToken={authToken}
                 products={products}
                 orders={orders}
+                initialAuthMode={preferredAuthMode}
+                authModeRequestKey={authModeRequestKey}
                 onAuthSuccess={handleAuthSuccess}
                 onUserUpdated={setCurrentUser}
                 onLogout={handleLogout}

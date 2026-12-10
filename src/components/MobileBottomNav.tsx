@@ -24,40 +24,40 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('home')}
-          className={`flex h-full flex-col items-center justify-center gap-0.5 cursor-pointer ${
+          className={`flex h-full flex-col items-center justify-center gap-0.5 px-0.5 cursor-pointer ${
             activeTab === 'home' ? 'text-[#B91C2B]' : 'text-slate-600'
           }`}
         >
           <Home className="h-5 w-5" aria-hidden="true" />
-          <span className="text-[10px] font-medium">Home</span>
+          <span className="text-[10px] font-medium leading-tight text-center">Home</span>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('search')}
-          className={`flex h-full flex-col items-center justify-center gap-0.5 cursor-pointer ${
+          className={`flex h-full flex-col items-center justify-center gap-0.5 px-0.5 cursor-pointer ${
             activeTab === 'search' ? 'text-[#B91C2B]' : 'text-slate-600'
           }`}
         >
           <Search className="h-5 w-5" aria-hidden="true" />
-          <span className="text-[10px] font-medium">Search</span>
+          <span className="text-[10px] font-medium leading-tight text-center">Find Products</span>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('stores')}
-          className={`flex h-full flex-col items-center justify-center gap-0.5 cursor-pointer ${
+          className={`flex h-full flex-col items-center justify-center gap-0.5 px-0.5 cursor-pointer ${
             activeTab === 'stores' ? 'text-[#B91C2B]' : 'text-slate-600'
           }`}
         >
           <Store className="h-5 w-5" aria-hidden="true" />
-          <span className="text-[10px] font-medium">Stores</span>
+          <span className="text-[10px] font-medium leading-tight text-center">Visit Stores</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenCart}
-          className="relative flex h-full flex-col items-center justify-center gap-0.5 text-slate-600 cursor-pointer"
+          className="relative flex h-full flex-col items-center justify-center gap-0.5 px-0.5 text-slate-600 cursor-pointer"
         >
           <div className="relative">
             <ShoppingCart className="h-5 w-5" aria-hidden="true" />
@@ -67,20 +67,20 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               </span>
             )}
           </div>
-          <span className="text-[10px] font-medium">Cart</span>
+          <span className="text-[10px] font-medium leading-tight text-center">Checkout</span>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('account')}
-          className={`flex h-full flex-col items-center justify-center gap-0.5 cursor-pointer ${
+          className={`flex h-full flex-col items-center justify-center gap-0.5 px-0.5 cursor-pointer ${
             activeTab === 'account' || activeTab === 'seller' || activeTab === 'builder' || activeTab === 'admin'
               ? 'text-[#B91C2B]'
               : 'text-slate-600'
           }`}
         >
           <User className="h-5 w-5" aria-hidden="true" />
-          <span className="text-[10px] font-medium">Account</span>
+          <span className="text-[10px] font-medium leading-tight text-center">Account</span>
         </button>
       </div>
     </nav>

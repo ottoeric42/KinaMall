@@ -32,6 +32,8 @@ interface CustomerAccountViewProps {
   authToken: string | null;
   products: Product[];
   orders: Order[];
+  initialAuthMode?: 'login' | 'register';
+  authModeRequestKey?: number;
   onAuthSuccess: (token: string, user: PublicUser, createdTenant?: SellerTenant, createdProduct?: Product) => void;
   onUserUpdated: (user: PublicUser) => void;
   onLogout: () => void;
@@ -47,6 +49,8 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   authToken,
   products,
   orders: allOrders,
+  initialAuthMode = 'login',
+  authModeRequestKey = 0,
   onAuthSuccess,
   onUserUpdated,
   onLogout,
@@ -54,8 +58,17 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   onToggleSaveProduct,
   onNavigateTab,
 }) => {
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'register'>(initialAuthMode);
   const [registerRole, setRegisterRole] = useState<'customer' | 'seller'>('customer');
+
+  useEffect(() => {
+    setAuthMode(initialAuthMode);
+    if (initialAuthMode === 'register') {
+      setRegisterRole('customer');
+    }
+    setAuthError(null);
+    setAuthSuccess(null);
+  }, [initialAuthMode, authModeRequestKey]);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
