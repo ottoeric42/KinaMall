@@ -773,6 +773,10 @@ export function createApiApp(): express.Express {
         profile = created.profile;
       }
 
+      if (authUser.app_metadata && authUser.app_metadata.role === 'admin' && profile.role !== 'admin') {
+        profile = { ...profile, role: 'admin' };
+      }
+
       if (profile.status === 'suspended') {
         res.status(403).json({ error: 'This account has been suspended.' });
         return;
@@ -850,6 +854,14 @@ export function createApiApp(): express.Express {
             profile = created.profile;
           }
 
+          if (
+            authData.user.app_metadata &&
+            authData.user.app_metadata.role === 'admin' &&
+            profile.role !== 'admin'
+          ) {
+            profile = { ...profile, role: 'admin' };
+          }
+
           if (profile.status === 'suspended') {
             res.status(403).json({ error: 'This account has been suspended.' });
             return;
@@ -894,6 +906,18 @@ export function createApiApp(): express.Express {
     '/api/auth/me',
     requireAuth,
     asyncRoute(async (req, res) => {
+      if (req.auth?.userId && isUuid(req.auth.userId)) {
+        const { profile } = await findProfileById(req.auth.userId);
+        if (profile) {
+          res.json({
+            user: req.auth.role === 'admin' && profile.role !== 'admin'
+              ? { ...profile, role: 'admin' }
+              : profile,
+          });
+          return;
+        }
+      }
+
       if (req.auth?.role === 'admin') {
         res.json({
           user: {
@@ -914,14 +938,6 @@ export function createApiApp(): express.Express {
           } satisfies PublicUser,
         });
         return;
-      }
-
-      if (req.auth?.userId && isUuid(req.auth.userId)) {
-        const { profile } = await findProfileById(req.auth.userId);
-        if (profile) {
-          res.json({ user: profile });
-          return;
-        }
       }
 
       const db = await getDb();
