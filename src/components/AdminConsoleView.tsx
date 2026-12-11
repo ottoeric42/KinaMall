@@ -77,7 +77,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   const [commissionRate, setCommissionRate] = useState('5');
   const [freeDeliveryThreshold, setFreeDeliveryThreshold] = useState('300');
   const [allowRegistration, setAllowRegistration] = useState(true);
-  const [featuredHeadline, setFeaturedHeadline] = useState('Buy • Sell • Support PNG');
+  const [featuredHeadline, setFeaturedHeadline] = useState('E-commerce for All');
 
   useEffect(() => {
     fetch('/api/admin/auth-status')

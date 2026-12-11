@@ -354,7 +354,7 @@ export function createStandardConfig(sellerName: string, tagline: string): Store
         visible: true,
       },
     ],
-    announcementText: `Official ${sellerName} Storefront · Buy • Sell • Support PNG`,
+    announcementText: `Official ${sellerName} Storefront · E-commerce for All`,
     storyTitle: `Inside ${sellerName}`,
     storyBody: `${sellerName} connects PNG shoppers directly with local producers and verified merchants on KinaMall.`,
   };

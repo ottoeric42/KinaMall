@@ -24,7 +24,7 @@ export default defineConfig(() => {
           id: '/',
           name: 'KinaMall PNG Marketplace',
           short_name: 'KinaMall',
-          description: 'Buy • Sell • Support PNG — Multi-vendor marketplace and independent seller storefronts.',
+          description: 'E-commerce for All — Multi-vendor marketplace and independent seller storefronts.',
           theme_color: '#B91C2B',
           background_color: '#FFFFFF',
           display: 'standalone',

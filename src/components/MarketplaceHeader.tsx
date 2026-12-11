@@ -75,7 +75,7 @@ export const MarketplaceHeader: React.FC<MarketplaceHeaderProps> = ({
                 KinaMall
               </span>
               <span className="mt-0.5 text-[10px] font-medium tracking-wide text-red-100 md:text-[11px]">
-                Buy • Sell • Support PNG
+                E-commerce for All
               </span>
             </span>
           </button>

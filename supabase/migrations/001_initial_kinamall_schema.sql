@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS public.platform_config (
   commission_rate_pct NUMERIC(5, 2) NOT NULL DEFAULT 5.00,
   free_delivery_threshold_pgk NUMERIC(12, 2) NOT NULL DEFAULT 300.00,
   allow_new_seller_registration BOOLEAN NOT NULL DEFAULT TRUE,
-  featured_headline TEXT NOT NULL DEFAULT 'Buy • Sell • Support PNG',
+  featured_headline TEXT NOT NULL DEFAULT 'E-commerce for All',
   admin_credential_hash TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

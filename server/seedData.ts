@@ -686,7 +686,7 @@ export function createSeedDatabase(): KinaMallDatabase {
       commissionRatePct: 5,
       freeDeliveryThresholdPgk: 300,
       allowNewSellerRegistration: true,
-      featuredHeadline: 'Buy • Sell • Support PNG',
+      featuredHeadline: 'E-commerce for All',
     },
   };
 }

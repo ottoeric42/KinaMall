@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
   Check,
@@ -16,7 +16,15 @@ import {
   User,
 } from 'lucide-react';
 import { formatKina, MARKETPLACE_CATEGORIES } from '../config/themes.ts';
-import { getBrowserSupabaseClient } from '../lib/supabase.ts';
+import {
+  clearRememberedUser,
+  getBrowserSupabaseClient,
+  getRememberedUser,
+  getRememberMePreference,
+  saveRememberedUser,
+  setRememberMePreference,
+  type RememberedUserProfile,
+} from '../lib/supabase.ts';
 import type {
   MarketplaceCategory,
   Order,
@@ -60,17 +68,17 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
 }) => {
   const [authMode, setAuthMode] = useState<'login' | 'register'>(initialAuthMode);
   const [registerRole, setRegisterRole] = useState<'customer' | 'seller'>('customer');
+  const [rememberMe, setRememberMe] = useState<boolean>(() => getRememberMePreference());
+  const [rememberedUser, setRememberedUser] = useState<RememberedUserProfile | null>(() =>
+    getRememberedUser()
+  );
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    setAuthMode(initialAuthMode);
-    if (initialAuthMode === 'register') {
-      setRegisterRole('customer');
-    }
-    setAuthError(null);
-    setAuthSuccess(null);
-  }, [initialAuthMode, authModeRequestKey]);
   const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => {
+    if (initialAuthMode !== 'login') return '';
+    return getRememberedUser()?.email || '';
+  });
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -85,6 +93,31 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSuccess, setAuthSuccess] = useState<string | null>(null);
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAuthMode(initialAuthMode);
+    if (initialAuthMode === 'register') {
+      setRegisterRole('customer');
+    } else {
+      const saved = getRememberedUser();
+      setRememberedUser(saved);
+      if (saved && !email.trim()) {
+        setEmail(saved.email);
+      }
+    }
+    setAuthError(null);
+    setAuthSuccess(null);
+  }, [initialAuthMode, authModeRequestKey]);
+
+  useEffect(() => {
+    if (!currentUser && authMode === 'login') {
+      const saved = getRememberedUser();
+      setRememberedUser(saved);
+      if (saved && !email.trim()) {
+        setEmail(saved.email);
+      }
+    }
+  }, [currentUser, authMode]);
 
   const [accountTab, setAccountTab] = useState<AccountTab>('orders');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -259,6 +292,15 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
           }
 
           const session = signUpData.session;
+          if (rememberMe) {
+            saveRememberedUser({
+              email: trimmedEmail,
+              fullName: trimmedName,
+              phone: trimmedPhone,
+              role: 'customer',
+            });
+            setRememberedUser(getRememberedUser());
+          }
           if (!session || !signUpData.user.email_confirmed_at) {
             setPendingVerificationEmail(trimmedEmail);
             setAuthSuccess(
@@ -281,6 +323,10 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
             throw new Error(sessionData.error || 'Could not initialize customer session.');
           }
 
+          if (rememberMe && sessionData.user) {
+            saveRememberedUser(sessionData.user);
+            setRememberedUser(getRememberedUser());
+          }
           setPendingVerificationEmail(null);
           onAuthSuccess(sessionData.token, sessionData.user);
           setPassword('');
@@ -290,6 +336,12 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
       }
 
       if (authMode === 'login') {
+        setRememberMePreference(rememberMe);
+        if (!rememberMe) {
+          clearRememberedUser();
+          setRememberedUser(null);
+        }
+
         const supabase = getBrowserSupabaseClient();
         if (supabase) {
           const trimmedEmail = email.trim().toLowerCase();
@@ -327,6 +379,10 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
             throw new Error(sessionData.error || 'Could not load customer profile.');
           }
 
+          if (rememberMe && sessionData.user) {
+            saveRememberedUser(sessionData.user);
+            setRememberedUser(getRememberedUser());
+          }
           setPendingVerificationEmail(null);
           onAuthSuccess(sessionData.token, sessionData.user);
           setPassword('');
@@ -367,6 +423,15 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
 
       if (authMode === 'register' && data.requiresEmailVerification) {
         const registeredEmail = (data.user?.email || email.trim().toLowerCase()) as string;
+        if (rememberMe) {
+          saveRememberedUser({
+            email: registeredEmail,
+            fullName: fullName.trim(),
+            phone: phone.trim(),
+            role: registerRole,
+          });
+          setRememberedUser(getRememberedUser());
+        }
         setPendingVerificationEmail(registeredEmail);
         setAuthSuccess(
           data.message ||
@@ -377,6 +442,13 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
         return;
       }
 
+      if (rememberMe && data.user) {
+        saveRememberedUser(data.user);
+        setRememberedUser(getRememberedUser());
+      } else if (authMode === 'login' && !rememberMe) {
+        clearRememberedUser();
+        setRememberedUser(null);
+      }
       setPendingVerificationEmail(null);
       onAuthSuccess(data.token, data.user, data.tenant, data.product);
       setPassword('');
@@ -524,6 +596,45 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
             )}
 
             <form onSubmit={handleAuthSubmit} className="mt-5 space-y-4">
+              {authMode === 'login' && rememberedUser && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-slate-900">
+                      {rememberedUser.fullName || rememberedUser.email}
+                    </p>
+                    <p className="truncate text-[11px] text-slate-500">
+                      {rememberedUser.email}
+                      {rememberedUser.phone ? ` · ${rememberedUser.phone}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmail(rememberedUser.email);
+                        setTimeout(() => passwordInputRef.current?.focus(), 0);
+                      }}
+                      className="rounded-md bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 border border-slate-300 hover:bg-slate-100 cursor-pointer"
+                    >
+                      Use saved
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (email.trim().toLowerCase() === rememberedUser.email.toLowerCase()) {
+                          setEmail('');
+                        }
+                        clearRememberedUser();
+                        setRememberedUser(null);
+                      }}
+                      className="text-[11px] font-medium text-slate-500 hover:text-[#B91C2B] cursor-pointer"
+                    >
+                      Forget
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {authMode === 'register' && (
                 <>
                   <div className="grid grid-cols-2 gap-2">
@@ -618,6 +729,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                 </label>
                 <div className="relative mt-1">
                   <input
+                    ref={passwordInputRef}
                     id="auth-password"
                     type={showPassword ? 'text' : 'password'}
                     required
@@ -734,6 +846,32 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                       className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
                     />
                   </div>
+                </div>
+              )}
+
+              {authMode === 'login' && (
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="auth-remember-me"
+                    className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none"
+                  >
+                    <input
+                      id="auth-remember-me"
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => {
+                        const next = e.target.checked;
+                        setRememberMe(next);
+                        setRememberMePreference(next);
+                        if (!next) {
+                          clearRememberedUser();
+                          setRememberedUser(null);
+                        }
+                      }}
+                      className="h-4 w-4 rounded border-slate-300 accent-[#B91C2B] cursor-pointer"
+                    />
+                    <span>Remember me for faster login later</span>
+                  </label>
                 </div>
               )}
 

@@ -11,7 +11,11 @@ import { SellerDashboardView } from './components/SellerDashboardView.tsx';
 import { SellerOnboardingModal } from './components/SellerOnboardingModal.tsx';
 import { StorefrontRenderer } from './components/StorefrontRenderer.tsx';
 import { ThemeCustomizerStudio } from './components/ThemeCustomizerStudio.tsx';
-import { getBrowserSupabaseClient } from './lib/supabase.ts';
+import {
+  getBrowserSupabaseClient,
+  getRememberMePreference,
+  saveRememberedUser,
+} from './lib/supabase.ts';
 import type {
   CartItem,
   MarketplaceCategory,
@@ -31,7 +35,7 @@ const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   commissionRatePct: 5,
   freeDeliveryThresholdPgk: 300,
   allowNewSellerRegistration: true,
-  featuredHeadline: 'Buy • Sell • Support PNG',
+  featuredHeadline: 'E-commerce for All',
 };
 
 export default function App() {
@@ -174,6 +178,9 @@ export default function App() {
           if (data.token && data.user) {
             setAuthToken(data.token);
             setCurrentUser(data.user);
+            if (getRememberMePreference()) {
+              saveRememberedUser(data.user);
+            }
           }
         }
       } catch {
@@ -200,6 +207,9 @@ export default function App() {
             if (data.token && data.user) {
               setAuthToken(data.token);
               setCurrentUser(data.user);
+              if (getRememberMePreference()) {
+                saveRememberedUser(data.user);
+              }
             }
           }
         } catch {
@@ -253,7 +263,7 @@ export default function App() {
       document.title = `${activeStudioTenant.name} Store Builder — KinaMall`;
       manifestLink.href = `/api/tenants/${activeStudioTenant.slug}/manifest.webmanifest`;
     } else {
-      document.title = 'KinaMall — Buy • Sell • Support PNG';
+      document.title = 'KinaMall — E-commerce for All';
       manifestLink.href = '/manifest.webmanifest';
     }
   }, [viewContext, activeStoreTenant, activeTab, activeStudioTenant]);
@@ -375,6 +385,9 @@ export default function App() {
   ) => {
     setAuthToken(token);
     setCurrentUser(user);
+    if (getRememberMePreference()) {
+      saveRememberedUser(user);
+    }
     if (createdTenant) {
       setTenants((prev) => {
         const exists = prev.some((t) => t.id === createdTenant.id);
@@ -574,7 +587,12 @@ export default function App() {
                 initialAuthMode={preferredAuthMode}
                 authModeRequestKey={authModeRequestKey}
                 onAuthSuccess={handleAuthSuccess}
-                onUserUpdated={setCurrentUser}
+                onUserUpdated={(updatedUser) => {
+                  setCurrentUser(updatedUser);
+                  if (getRememberMePreference()) {
+                    saveRememberedUser(updatedUser);
+                  }
+                }}
                 onLogout={handleLogout}
                 onAddToCart={handleAddToCart}
                 onToggleSaveProduct={handleToggleSaveProduct}

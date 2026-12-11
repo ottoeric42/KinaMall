@@ -215,7 +215,7 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
                     <div>
                       <p className="text-xs font-bold tracking-tight text-slate-900">KinaMall PNG</p>
                       <p className="text-xs font-semibold tracking-wide text-[#B91C2B]">
-                        Buy • Sell • Support PNG
+                        E-commerce for All
                       </p>
                     </div>
                   </div>
@@ -869,7 +869,7 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
             />
             <div>
               <p className="text-sm font-bold text-slate-900">
-                KinaMall <span className="font-normal text-slate-500">· Buy • Sell • Support PNG</span>
+                KinaMall <span className="font-normal text-slate-500">· E-commerce for All</span>
               </p>
               <p className="mt-1 text-xs text-slate-500">
                 Multi-vendor PNG marketplace &amp; independent seller storefront platform.
@@ -877,27 +877,9 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => onNavigateTab('seller')}
-              className="text-xs font-medium text-slate-700 hover:text-[#B91C2B] cursor-pointer"
-            >
-              Seller Dashboard
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('builder')}
-              className="text-xs font-medium text-slate-700 hover:text-[#B91C2B] cursor-pointer"
-            >
-              Store Builder
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('admin')}
-              className="text-xs font-medium text-slate-700 hover:text-[#B91C2B] cursor-pointer"
-            >
-              Platform Admin
-            </button>
+            <span className="text-xs font-medium text-slate-600">
+              Powered by <strong className="font-semibold text-slate-900">BANKBUGSfx</strong>
+            </span>
             <PWAInstallButton storefrontName="KinaMall" />
           </div>
         </div>
