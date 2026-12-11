@@ -4,6 +4,7 @@ import path from 'path';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createSeedDatabase, type KinaMallDatabase, type StoredUserRecord } from './seedData.ts';
 import { getServerSupabaseDbClient } from './supabase.ts';
+import { normalizeMarketplaceCategory } from '../src/config/themes.ts';
 import type {
   MarketplaceCategory,
   Order,
@@ -150,7 +151,7 @@ function toTenantModel(r: SellerTenantRow): SellerTenant {
     id: r.id,
     slug: r.slug,
     name: r.name,
-    category: r.category,
+    category: mapLegacyCategory(r.category),
     location: r.location,
     plan: r.plan,
     status: r.status,
@@ -195,7 +196,7 @@ function toProductModel(r: ProductRow): Product {
     sellerName: r.seller_name,
     title: r.title,
     category: r.category,
-    marketplaceCategory: r.marketplace_category,
+    marketplaceCategory: mapLegacyProductCategory(r.marketplace_category, r.id),
     price: Number(r.price),
     unitLabel: r.unit_label || undefined,
     stock: Number(r.stock),
@@ -401,9 +402,39 @@ async function loadFromSupabase(
       }
     : defaults;
 
+  const rawTenants = (tenantsRes.data || []) as SellerTenantRow[];
+  const rawProducts = (productsRes.data || []) as ProductRow[];
+  const tenants = rawTenants.map(toTenantModel);
+  const products = rawProducts.map(toProductModel);
+
+  // Safely migrate any legacy category names persisted in Supabase without deleting or duplicating rows
+  if (usingServiceRole) {
+    const legacyTenants = tenants.filter((t, i) => rawTenants[i]?.category !== t.category);
+    if (legacyTenants.length > 0) {
+      await Promise.all(
+        legacyTenants.map((t) =>
+          client.from('seller_tenants').update({ category: t.category }).eq('id', t.id)
+        )
+      );
+    }
+    const legacyProducts = products.filter(
+      (p, i) => rawProducts[i]?.marketplace_category !== p.marketplaceCategory
+    );
+    if (legacyProducts.length > 0) {
+      await Promise.all(
+        legacyProducts.map((p) =>
+          client
+            .from('products')
+            .update({ marketplace_category: p.marketplaceCategory })
+            .eq('id', p.id)
+        )
+      );
+    }
+  }
+
   return {
-    tenants: ((tenantsRes.data || []) as SellerTenantRow[]).map(toTenantModel),
-    products: ((productsRes.data || []) as ProductRow[]).map(toProductModel),
+    tenants,
+    products,
     orders: ((ordersRes.data || []) as OrderRow[]).map(toOrderModel),
     users: ((usersRes.data || []) as UserRow[]).map(toUserModel),
     adminCredentialHash: cfgRow?.admin_credential_hash || '',
@@ -486,14 +517,18 @@ async function syncDiffsToSupabase(
 // ============================================================================
 
 function mapLegacyCategory(cat: string): MarketplaceCategory {
-  if (cat === 'Fashion') return 'Fashion';
-  if (cat === 'Electronics') return 'Electronics';
-  if (cat === 'Groceries') return 'Groceries';
-  if (cat === 'Home' || cat === 'Ceramics' || cat === 'Workspace') return 'Home';
-  if (cat === 'Vehicles') return 'Vehicles';
-  if (cat === 'Agriculture') return 'Agriculture';
-  if (cat === 'Services') return 'Services';
-  return 'More';
+  if (cat === 'More') return 'Home & Living';
+  return normalizeMarketplaceCategory(cat, 'Home & Living');
+}
+
+function mapLegacyProductCategory(cat: string, productId?: string): MarketplaceCategory {
+  if (productId === 'prod-hh-cocoa' && cat === 'More') {
+    return 'Groceries & Food';
+  }
+  if (productId === 'prod-vl-solar' && cat === 'Electronics') {
+    return 'Energy & Renewable Solutions';
+  }
+  return normalizeMarketplaceCategory(cat, 'Gifts & Special Occasions');
 }
 
 function loadFallbackDb(): KinaMallDatabase {
@@ -503,22 +538,41 @@ function loadFallbackDb(): KinaMallDatabase {
     if (fs.existsSync(file)) {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf-8')) as Partial<KinaMallDatabase>;
       const seed = createSeedDatabase();
-      fallbackDb = {
-        tenants: Array.isArray(parsed.tenants)
-          ? parsed.tenants.map((t) => ({
+      let migrated = false;
+      const tenants = Array.isArray(parsed.tenants)
+        ? parsed.tenants.map((t) => {
+            const nextCategory = mapLegacyCategory(t.category);
+            if (nextCategory !== t.category) migrated = true;
+            return {
               ...t,
-              category: mapLegacyCategory(t.category),
+              category: nextCategory,
               location: t.location || 'Port Moresby, NCD',
               status: t.status || 'active',
-            }))
-          : seed.tenants,
-        products: Array.isArray(parsed.products) ? parsed.products : seed.products,
+            };
+          })
+        : seed.tenants;
+      const products = Array.isArray(parsed.products)
+        ? parsed.products.map((p) => {
+            const nextCategory = mapLegacyProductCategory(p.marketplaceCategory, p.id);
+            if (nextCategory !== p.marketplaceCategory) migrated = true;
+            return {
+              ...p,
+              marketplaceCategory: nextCategory,
+            };
+          })
+        : seed.products;
+      fallbackDb = {
+        tenants,
+        products,
         orders: Array.isArray(parsed.orders) ? parsed.orders : seed.orders,
         users: Array.isArray(parsed.users) ? parsed.users : [],
         adminCredentialHash:
           typeof parsed.adminCredentialHash === 'string' ? parsed.adminCredentialHash : '',
         platformConfig: parsed.platformConfig || seed.platformConfig,
       };
+      if (migrated) {
+        persistFallbackDb(fallbackDb);
+      }
       return fallbackDb;
     }
   } catch {

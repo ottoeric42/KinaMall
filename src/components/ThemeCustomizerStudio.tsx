@@ -113,7 +113,7 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
   // New product form
   const [newProdTitle, setNewProdTitle] = useState('');
   const [newProdCategory, setNewProdCategory] = useState<MarketplaceCategory>(
-    targetTenant?.category || 'Fashion'
+    targetTenant?.category || 'Fashion & Clothing'
   );
   const [newProdPrice, setNewProdPrice] = useState('120');
   const [newProdStock, setNewProdStock] = useState('20');

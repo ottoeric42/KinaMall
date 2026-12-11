@@ -15,15 +15,66 @@ export const MARKETPLACE_CATEGORIES: Array<{
   label: string;
   subtitle: string;
 }> = [
-  { id: 'Fashion', label: 'Fashion', subtitle: 'Apparel, bilums & leather' },
-  { id: 'Electronics', label: 'Electronics', subtitle: 'Audio, phones & solar' },
-  { id: 'Home', label: 'Home', subtitle: 'Furniture & ceramics' },
-  { id: 'Groceries', label: 'Groceries', subtitle: 'Fresh pantry & bakery' },
-  { id: 'Vehicles', label: 'Vehicles', subtitle: 'Parts, tyres & 4WD gear' },
-  { id: 'Agriculture', label: 'Agriculture', subtitle: 'PNG coffee, cocoa & tools' },
+  { id: 'Fashion & Clothing', label: 'Fashion & Clothing', subtitle: 'Apparel, bilums & footwear' },
+  { id: 'Electronics & Technology', label: 'Electronics & Technology', subtitle: 'Phones, audio & computing' },
+  { id: 'Home & Living', label: 'Home & Living', subtitle: 'Decor, kitchen & bedding' },
+  { id: 'Groceries & Food', label: 'Groceries & Food', subtitle: 'Fresh pantry & bakery' },
+  { id: 'Vehicles & Automotive', label: 'Vehicles & Automotive', subtitle: 'Parts, tyres & 4WD gear' },
+  { id: 'Agriculture & Farming', label: 'Agriculture & Farming', subtitle: 'Coffee, cacao & farm inputs' },
+  { id: 'Beauty & Personal Care', label: 'Beauty & Personal Care', subtitle: 'Skincare, hair & grooming' },
+  { id: 'Health & Wellness', label: 'Health & Wellness', subtitle: 'Supplements & medical care' },
+  { id: 'Sports & Outdoors', label: 'Sports & Outdoors', subtitle: 'Fitness, camping & team gear' },
+  { id: 'Baby, Kids & Toys', label: 'Baby, Kids & Toys', subtitle: 'Nursery, clothing & play' },
+  { id: 'Books, Education & Stationery', label: 'Books, Education & Stationery', subtitle: 'Textbooks, school & paper' },
+  { id: 'Building & Construction', label: 'Building & Construction', subtitle: 'Timber, roofing & cement' },
+  { id: 'Industrial & Mining', label: 'Industrial & Mining', subtitle: 'Safety PPE & site equipment' },
+  { id: 'Hardware & Tools', label: 'Hardware & Tools', subtitle: 'Power tools & fasteners' },
+  { id: 'Furniture & Office Supplies', label: 'Furniture & Office Supplies', subtitle: 'Desks, seating & filing' },
+  { id: 'Marine & Fishing', label: 'Marine & Fishing', subtitle: 'Outboards, tackle & boat gear' },
+  { id: 'Arts, Crafts & Culture', label: 'Arts, Crafts & Culture', subtitle: 'Carvings, weaving & PNG art' },
+  { id: 'Pets & Animals', label: 'Pets & Animals', subtitle: 'Pet nutrition & animal care' },
+  { id: 'Travel & Tourism', label: 'Travel & Tourism', subtitle: 'Luggage, tours & stays' },
+  { id: 'Property & Real Estate', label: 'Property & Real Estate', subtitle: 'Rentals, land & commercial' },
+  { id: 'Business & Commercial Supplies', label: 'Business & Commercial Supplies', subtitle: 'POS, packaging & wholesale' },
+  { id: 'Energy & Renewable Solutions', label: 'Energy & Renewable Solutions', subtitle: 'Solar panels, inverters & backup' },
+  { id: 'Entertainment & Music', label: 'Entertainment & Music', subtitle: 'Instruments, media & events' },
+  { id: 'Gifts & Special Occasions', label: 'Gifts & Special Occasions', subtitle: 'Hampers, flowers & keepsakes' },
   { id: 'Services', label: 'Services', subtitle: 'Repairs, print & logistics' },
-  { id: 'More', label: 'More', subtitle: 'Books, crafts & gifts' },
 ];
+
+const MARKETPLACE_CATEGORY_SET = new Set<string>(MARKETPLACE_CATEGORIES.map((c) => c.id));
+
+const LEGACY_CATEGORY_MAP: Record<string, MarketplaceCategory> = {
+  fashion: 'Fashion & Clothing',
+  'fashion & apparel': 'Fashion & Clothing',
+  electronics: 'Electronics & Technology',
+  home: 'Home & Living',
+  ceramics: 'Home & Living',
+  workspace: 'Furniture & Office Supplies',
+  groceries: 'Groceries & Food',
+  vehicles: 'Vehicles & Automotive',
+  agriculture: 'Agriculture & Farming',
+  services: 'Services',
+  more: 'Gifts & Special Occasions',
+};
+
+export function normalizeMarketplaceCategory(
+  raw?: string | null,
+  fallback: MarketplaceCategory = 'Home & Living'
+): MarketplaceCategory {
+  if (!raw || typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (MARKETPLACE_CATEGORY_SET.has(trimmed)) {
+    return trimmed as MarketplaceCategory;
+  }
+  const exactCi = MARKETPLACE_CATEGORIES.find(
+    (c) => c.id.toLowerCase() === trimmed.toLowerCase()
+  );
+  if (exactCi) return exactCi.id;
+  const mapped = LEGACY_CATEGORY_MAP[trimmed.toLowerCase()];
+  if (mapped) return mapped;
+  return fallback;
+}
 
 export function formatKina(amount: number): string {
   return `K ${amount.toLocaleString('en-US', {

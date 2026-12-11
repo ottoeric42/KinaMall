@@ -106,7 +106,7 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
 
   // Add Product state
   const [newTitle, setNewTitle] = useState('');
-  const [newCategory, setNewCategory] = useState<MarketplaceCategory>('Fashion');
+  const [newCategory, setNewCategory] = useState<MarketplaceCategory>('Fashion & Clothing');
   const [newPrice, setNewPrice] = useState('120');
   const [newStock, setNewStock] = useState('20');
   const [newDesc, setNewDesc] = useState('');

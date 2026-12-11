@@ -1,23 +1,43 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Anchor,
+  Armchair,
   ArrowRight,
+  Baby,
   Bookmark,
+  BookOpen,
+  Briefcase,
+  Building2,
   Car,
+  ChevronDown,
+  ChevronUp,
+  Dumbbell,
+  Factory,
+  Gift,
   Globe,
+  Hammer,
+  HardHat,
+  HeartPulse,
   Home,
-  LayoutGrid,
   MapPin,
+  Music,
   Paintbrush,
+  Palette,
+  PawPrint,
+  Plane,
   Plus,
   Search,
   Shirt,
+  ShoppingBag,
   ShoppingBasket,
   Smartphone,
+  Sparkles,
   Sprout,
   Star,
   Store,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import { formatKina, MARKETPLACE_CATEGORIES, PLAN_ENTITLEMENTS, THEME_PRESETS } from '../config/themes.ts';
 import type { MarketplaceCategory, Product, SellerTenant } from '../types/storefront.ts';
@@ -44,14 +64,31 @@ interface MarketplaceHomeProps {
 }
 
 const CATEGORY_ICON_MAP: Record<MarketplaceCategory, React.FC<{ className?: string }>> = {
-  Fashion: Shirt,
-  Electronics: Smartphone,
-  Home: Home,
-  Groceries: ShoppingBasket,
-  Vehicles: Car,
-  Agriculture: Sprout,
+  'Fashion & Clothing': Shirt,
+  'Electronics & Technology': Smartphone,
+  'Home & Living': Home,
+  'Groceries & Food': ShoppingBasket,
+  'Vehicles & Automotive': Car,
+  'Agriculture & Farming': Sprout,
+  'Beauty & Personal Care': Sparkles,
+  'Health & Wellness': HeartPulse,
+  'Sports & Outdoors': Dumbbell,
+  'Baby, Kids & Toys': Baby,
+  'Books, Education & Stationery': BookOpen,
+  'Building & Construction': HardHat,
+  'Industrial & Mining': Factory,
+  'Hardware & Tools': Hammer,
+  'Furniture & Office Supplies': Armchair,
+  'Marine & Fishing': Anchor,
+  'Arts, Crafts & Culture': Palette,
+  'Pets & Animals': PawPrint,
+  'Travel & Tourism': Plane,
+  'Property & Real Estate': Building2,
+  'Business & Commercial Supplies': Briefcase,
+  'Energy & Renewable Solutions': Zap,
+  'Entertainment & Music': Music,
+  'Gifts & Special Occasions': Gift,
   Services: Wrench,
-  More: LayoutGrid,
 };
 
 export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
@@ -73,10 +110,16 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
 }) => {
   const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc'>('featured');
   const [selectedSellerFilter, setSelectedSellerFilter] = useState<string>('All');
+  const [showAllHomeCategories, setShowAllHomeCategories] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedSellerProfile, setSelectedSellerProfile] = useState<SellerTenant | null>(null);
   const [hostInput, setHostInput] = useState('kora-atelier.kinamall.com');
   const [resolveFeedback, setResolveFeedback] = useState<string | null>(null);
+
+  const displayedHomeCategories = useMemo(
+    () => (showAllHomeCategories ? MARKETPLACE_CATEGORIES : MARKETPLACE_CATEGORIES.slice(0, 8)),
+    [showAllHomeCategories]
+  );
 
   const activeTenants = useMemo(
     () => tenants.filter((t) => t.status === 'active'),
@@ -201,91 +244,151 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
       {/* =================================================================== */}
       {mode === 'home' && (
         <>
-          {/* Hero Showcase Banner */}
-          <section className="border-b border-slate-100 bg-slate-50">
-            <div className="mx-auto grid max-w-7xl grid-cols-1 items-stretch gap-6 px-4 py-6 md:grid-cols-12 md:px-6 md:py-10">
-              <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 md:col-span-6 md:p-8">
-                <div>
-                  <div className="flex items-center gap-2.5">
-                    <img
-                      src="/assets/aistudio/133f538b-e12b-4b2c-92de-dc3bdbe7d20c_d52d9f98.png"
-                      alt="KinaMall official logo"
-                      className="h-11 w-11 md:h-12 md:w-12 shrink-0 rounded-xl object-contain"
-                    />
-                    <div>
-                      <p className="text-xs font-bold tracking-tight text-slate-900">KinaMall PNG</p>
-                      <p className="text-xs font-semibold tracking-wide text-[#B91C2B]">
-                        E-commerce for All
-                      </p>
-                    </div>
+          {/* Quick Access & Discovery Section */}
+          <section
+            aria-label="Quick access and marketplace discovery"
+            className="border-b border-slate-100 bg-white"
+          >
+            <div className="mx-auto max-w-7xl px-4 py-3.5 md:px-6 md:py-4">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('search')}
+                  className="group flex flex-col items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-center shadow-xs transition-colors hover:border-[#B91C2B]/40 hover:bg-red-50/30 sm:flex-row sm:justify-start sm:gap-3 sm:px-4 sm:py-3 sm:text-left cursor-pointer"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-red-100 bg-red-50 text-[#B91C2B] transition-colors group-hover:bg-[#B91C2B] group-hover:text-white">
+                    <ShoppingBag className="h-4.5 w-4.5" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0">
+                    <span
+                      className="block text-xs font-bold tracking-tight text-slate-900 sm:text-sm"
+                      style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
+                    >
+                      Shop
+                    </span>
+                    <span className="mt-0.5 block truncate text-[10px] leading-tight text-slate-500 sm:text-xs">
+                      Discover Products
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('stores')}
+                  className="group flex flex-col items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-center shadow-xs transition-colors hover:border-[#B91C2B]/40 hover:bg-red-50/30 sm:flex-row sm:justify-start sm:gap-3 sm:px-4 sm:py-3 sm:text-left cursor-pointer"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-900 transition-colors group-hover:border-[#B91C2B] group-hover:bg-[#B91C2B] group-hover:text-white">
+                    <Store className="h-4.5 w-4.5" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0">
+                    <span
+                      className="block text-xs font-bold tracking-tight text-slate-900 sm:text-sm"
+                      style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
+                    >
+                      Stores
+                    </span>
+                    <span className="mt-0.5 block truncate text-[10px] leading-tight text-slate-500 sm:text-xs">
+                      Explore Sellers
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onOpenOnboarding}
+                  className="group flex flex-col items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-center shadow-xs transition-colors hover:border-[#B91C2B]/40 hover:bg-red-50/30 sm:flex-row sm:justify-start sm:gap-3 sm:px-4 sm:py-3 sm:text-left cursor-pointer"
+                >
+                  <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-red-100 bg-red-50 text-[#B91C2B] transition-colors group-hover:bg-[#B91C2B] group-hover:text-white">
+                    <Store className="h-4.5 w-4.5" aria-hidden="true" />
+                    <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-red-200 bg-white text-[#B91C2B] shadow-2xs">
+                      <Plus className="h-2.5 w-2.5 stroke-[2.5]" aria-hidden="true" />
+                    </span>
+                  </span>
+                  <span className="min-w-0">
+                    <span
+                      className="block text-xs font-bold tracking-tight text-slate-900 sm:text-sm"
+                      style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
+                    >
+                      Sell
+                    </span>
+                    <span className="mt-0.5 block truncate text-[10px] leading-tight text-slate-500 sm:text-xs">
+                      Open Your Store
+                    </span>
+                  </span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onNavigateTab('search')}
+                className="group mt-2.5 flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left shadow-xs transition-colors hover:border-slate-300 hover:bg-white sm:px-4 cursor-pointer"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white transition-colors group-hover:bg-[#B91C2B]">
+                    <MapPin className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p
+                      className="truncate text-xs font-bold text-slate-900 sm:text-sm"
+                      style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
+                    >
+                      Shop Across Papua New Guinea
+                    </p>
+                    <p className="truncate text-[11px] text-slate-600 sm:text-xs">
+                      Discover local businesses and products nationwide.
+                    </p>
                   </div>
-                  <h1
-                    className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl md:text-4xl"
-                    style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
-                  >
-                    Papua New Guinea&apos;s Marketplace &amp; Independent Storefronts
-                  </h1>
-                  <p className="mt-3 text-sm leading-relaxed text-slate-600">
-                    Shop trusted local merchants in Port Moresby, Lae, Goroka, and nationwide — or launch your own{' '}
-                    <span className="font-mono text-slate-900">{'{seller-slug}'}.kinamall.com</span>{' '}
-                    storefront in seconds.
-                  </p>
                 </div>
-
-                <div className="mt-6 flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('search')}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#B91C2B] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#991522] whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Shop Marketplace
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onOpenOnboarding}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-900 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Store className="h-4 w-4 text-[#B91C2B]" aria-hidden="true" />
-                    Open Seller Store
-                  </button>
-                </div>
-              </div>
-
-              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white md:col-span-6">
-                <img
-                  src="/src/assets/images/png_marketplace_banner_red_1796658273026.jpg"
-                  alt="Papua New Guinea independent merchant products on KinaMall"
-                  referrerPolicy="no-referrer"
-                  className="h-full min-h-[220px] w-full object-cover md:min-h-[300px]"
+                <ArrowRight
+                  className="h-4 w-4 shrink-0 text-[#B91C2B] transition-transform duration-150 group-hover:translate-x-0.5"
+                  aria-hidden="true"
                 />
-              </div>
+              </button>
             </div>
           </section>
 
-          {/* Shop by Category — Exact 8 Initial Categories */}
+          {/* Shop by Category — First 8 on Homepage with View All Categories toggle */}
           <section className="mx-auto max-w-7xl px-4 py-8 md:px-6">
-            <div className="flex items-baseline justify-between gap-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-3">
               <h2
                 className="text-lg font-bold tracking-tight text-slate-900 md:text-2xl"
                 style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
               >
                 Shop by Category
               </h2>
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectCategory('All');
-                  onNavigateTab('search');
-                }}
-                className="text-xs font-semibold text-[#B91C2B] hover:underline cursor-pointer"
-              >
-                View All Products
-              </button>
+              <div className="flex items-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setShowAllHomeCategories((prev) => !prev)}
+                  aria-expanded={showAllHomeCategories}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-800 hover:text-[#B91C2B] cursor-pointer"
+                >
+                  <span>
+                    {showAllHomeCategories
+                      ? 'Show Top 8 Categories'
+                      : `View All Categories (${MARKETPLACE_CATEGORIES.length})`}
+                  </span>
+                  {showAllHomeCategories ? (
+                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectCategory('All');
+                    onNavigateTab('search');
+                  }}
+                  className="text-xs font-semibold text-[#B91C2B] hover:underline cursor-pointer"
+                >
+                  View All Products
+                </button>
+              </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-4 gap-2.5 sm:gap-3 lg:grid-cols-8">
-              {MARKETPLACE_CATEGORIES.map((cat) => {
+            <div className="mt-4 grid grid-cols-4 gap-2 sm:gap-3 lg:grid-cols-8">
+              {displayedHomeCategories.map((cat) => {
                 const Icon = CATEGORY_ICON_MAP[cat.id];
                 const isSelected = selectedCategory === cat.id;
                 return (
@@ -296,20 +399,22 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
                       onSelectCategory(cat.id);
                       onNavigateTab('search');
                     }}
-                    className={`flex min-h-[84px] flex-col items-center justify-center rounded-xl border p-3 text-center transition-colors cursor-pointer ${
+                    className={`flex h-full min-h-[92px] flex-col items-center justify-start rounded-xl border px-1.5 py-2.5 text-center transition-colors sm:p-3 cursor-pointer ${
                       isSelected
                         ? 'border-[#B91C2B] bg-red-50 text-[#B91C2B]'
                         : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-slate-300 hover:bg-white'
                     }`}
                   >
                     <div
-                      className={`flex h-10 w-10 items-center justify-center rounded-lg ${
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${
                         isSelected ? 'bg-[#B91C2B] text-white' : 'bg-white text-[#B91C2B] border border-slate-200'
                       }`}
                     >
                       <Icon className="h-5 w-5" aria-hidden="true" />
                     </div>
-                    <span className="mt-2 text-xs font-semibold leading-tight">{cat.label}</span>
+                    <span className="mt-2 line-clamp-2 text-[10px] font-semibold leading-tight sm:text-xs">
+                      {cat.label}
+                    </span>
                   </button>
                 );
               })}
@@ -436,6 +541,20 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
 
             <div className="flex flex-wrap items-center gap-2.5">
               <select
+                aria-label="Filter by category"
+                value={selectedCategory}
+                onChange={(e) => onSelectCategory(e.target.value as MarketplaceCategory | 'All')}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
+              >
+                <option value="All">All Categories</option>
+                {MARKETPLACE_CATEGORIES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
                 aria-label="Filter by seller store"
                 value={selectedSellerFilter}
                 onChange={(e) => setSelectedSellerFilter(e.target.value)}
@@ -462,12 +581,12 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
             </div>
           </div>
 
-          {/* 8-Category Filter Bar */}
-          <div className="mt-4 flex flex-wrap items-center gap-1.5">
+          {/* 25-Category Filter Bar */}
+          <div className="mt-4 flex items-center gap-1.5 overflow-x-auto pb-1.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
             <button
               type="button"
               onClick={() => onSelectCategory('All')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                 selectedCategory === 'All'
                   ? 'bg-[#B91C2B] text-white'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -475,20 +594,24 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
             >
               All Categories
             </button>
-            {MARKETPLACE_CATEGORIES.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => onSelectCategory(cat.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                  selectedCategory === cat.id
-                    ? 'bg-[#B91C2B] text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                {cat.label}
-              </button>
-            ))}
+            {MARKETPLACE_CATEGORIES.map((cat) => {
+              const Icon = CATEGORY_ICON_MAP[cat.id];
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => onSelectCategory(cat.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                    selectedCategory === cat.id
+                      ? 'bg-[#B91C2B] text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{cat.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {filteredProducts.length === 0 ? (

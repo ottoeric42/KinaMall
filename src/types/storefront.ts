@@ -1,14 +1,31 @@
 export type SubscriptionPlan = 'starter' | 'growth' | 'enterprise';
 
 export type MarketplaceCategory =
-  | 'Fashion'
-  | 'Electronics'
-  | 'Home'
-  | 'Groceries'
-  | 'Vehicles'
-  | 'Agriculture'
-  | 'Services'
-  | 'More';
+  | 'Fashion & Clothing'
+  | 'Electronics & Technology'
+  | 'Home & Living'
+  | 'Groceries & Food'
+  | 'Vehicles & Automotive'
+  | 'Agriculture & Farming'
+  | 'Beauty & Personal Care'
+  | 'Health & Wellness'
+  | 'Sports & Outdoors'
+  | 'Baby, Kids & Toys'
+  | 'Books, Education & Stationery'
+  | 'Building & Construction'
+  | 'Industrial & Mining'
+  | 'Hardware & Tools'
+  | 'Furniture & Office Supplies'
+  | 'Marine & Fishing'
+  | 'Arts, Crafts & Culture'
+  | 'Pets & Animals'
+  | 'Travel & Tourism'
+  | 'Property & Real Estate'
+  | 'Business & Commercial Supplies'
+  | 'Energy & Renewable Solutions'
+  | 'Entertainment & Music'
+  | 'Gifts & Special Occasions'
+  | 'Services';
 
 export type UserRole = 'customer' | 'seller' | 'admin';
 

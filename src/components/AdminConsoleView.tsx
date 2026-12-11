@@ -10,7 +10,7 @@ import {
   Store,
   Users,
 } from 'lucide-react';
-import { formatKina, PLAN_ENTITLEMENTS } from '../config/themes.ts';
+import { formatKina, MARKETPLACE_CATEGORIES, PLAN_ENTITLEMENTS } from '../config/themes.ts';
 import type {
   MarketplaceCategory,
   Order,
@@ -70,6 +70,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
   const [tab, setTab] = useState<AdminTab>('overview');
   const [data, setData] = useState<AdminOverviewPayload | null>(null);
+  const [moderationCategoryFilter, setModerationCategoryFilter] = useState<MarketplaceCategory | 'All'>('All');
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -140,7 +141,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
   const updateSeller = async (
     slug: string,
-    patch: { status?: 'active' | 'suspended'; plan?: SubscriptionPlan }
+    patch: { status?: 'active' | 'suspended'; plan?: SubscriptionPlan; category?: MarketplaceCategory }
   ) => {
     if (!authToken) return;
     const res = await fetch(`/api/admin/sellers/${slug}`, {
@@ -191,6 +192,26 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       await loadOverview();
       onDataMutated();
       showToast(`Product moderation set to ${moderationStatus}.`);
+    }
+  };
+
+  const updateProductCategory = async (
+    productId: string,
+    marketplaceCategory: MarketplaceCategory
+  ) => {
+    if (!authToken) return;
+    const res = await fetch(`/api/admin/products/${productId}/category`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ marketplaceCategory }),
+    });
+    if (res.ok) {
+      await loadOverview();
+      onDataMutated();
+      showToast(`Product category updated to ${marketplaceCategory}.`);
     }
   };
 
@@ -395,7 +416,23 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         <p className="font-mono text-[11px] text-slate-500">{s.slug}.kinamall.com</p>
                       </td>
                       <td className="px-4 py-3 text-slate-600">
-                        {s.category} · {s.location}
+                        <div className="flex flex-col gap-1">
+                          <select
+                            aria-label={`Category for ${s.name}`}
+                            value={s.category}
+                            onChange={(e) =>
+                              updateSeller(s.slug, { category: e.target.value as MarketplaceCategory })
+                            }
+                            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
+                          >
+                            {MARKETPLACE_CATEGORIES.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.label}
+                              </option>
+                            ))}
+                          </select>
+                          <span className="text-[11px] text-slate-500">{s.location}</span>
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <select
@@ -492,43 +529,88 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           )}
 
           {tab === 'moderation' && (
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">Product</th>
-                    <th className="px-4 py-3 font-semibold">Seller</th>
-                    <th className="px-4 py-3 font-semibold">Price</th>
-                    <th className="px-4 py-3 font-semibold">Moderation</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {data.products.map((p) => (
-                    <tr key={p.id}>
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-slate-900">{p.title}</p>
-                        <p className="text-slate-500">{p.marketplaceCategory}</p>
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">{p.sellerName}</td>
-                      <td className="px-4 py-3 tabular-nums font-medium">{formatKina(p.price)}</td>
-                      <td className="px-4 py-3">
-                        <select
-                          aria-label={`Moderation status for ${p.title}`}
-                          value={p.moderationStatus}
-                          onChange={(e) =>
-                            moderateProduct(p.id, e.target.value as Product['moderationStatus'])
-                          }
-                          className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs"
-                        >
-                          <option value="approved">Approved</option>
-                          <option value="pending">Pending Review</option>
-                          <option value="flagged">Flagged / Hidden</option>
-                        </select>
-                      </td>
-                    </tr>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+                <p className="text-xs font-semibold text-slate-800">
+                  Product Category &amp; Moderation Management
+                </p>
+                <select
+                  aria-label="Filter moderation list by category"
+                  value={moderationCategoryFilter}
+                  onChange={(e) =>
+                    setModerationCategoryFilter(e.target.value as MarketplaceCategory | 'All')
+                  }
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800"
+                >
+                  <option value="All">All 25 Categories</option>
+                  {MARKETPLACE_CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
                   ))}
-                </tbody>
-              </table>
+                </select>
+              </div>
+              <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">Product</th>
+                      <th className="px-4 py-3 font-semibold">Category</th>
+                      <th className="px-4 py-3 font-semibold">Seller</th>
+                      <th className="px-4 py-3 font-semibold">Price</th>
+                      <th className="px-4 py-3 font-semibold">Moderation</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.products
+                      .filter(
+                        (p) =>
+                          moderationCategoryFilter === 'All' ||
+                          p.marketplaceCategory === moderationCategoryFilter
+                      )
+                      .map((p) => (
+                        <tr key={p.id}>
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-slate-900">{p.title}</p>
+                            <p className="text-slate-500">{p.sku}</p>
+                          </td>
+                          <td className="px-4 py-3">
+                            <select
+                              aria-label={`Category for ${p.title}`}
+                              value={p.marketplaceCategory}
+                              onChange={(e) =>
+                                updateProductCategory(p.id, e.target.value as MarketplaceCategory)
+                              }
+                              className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
+                            >
+                              {MARKETPLACE_CATEGORIES.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.label}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="px-4 py-3 text-slate-600">{p.sellerName}</td>
+                          <td className="px-4 py-3 tabular-nums font-medium">{formatKina(p.price)}</td>
+                          <td className="px-4 py-3">
+                            <select
+                              aria-label={`Moderation status for ${p.title}`}
+                              value={p.moderationStatus}
+                              onChange={(e) =>
+                                moderateProduct(p.id, e.target.value as Product['moderationStatus'])
+                              }
+                              className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                            >
+                              <option value="approved">Approved</option>
+                              <option value="pending">Pending Review</option>
+                              <option value="flagged">Flagged / Hidden</option>
+                            </select>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
@@ -567,18 +649,30 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           )}
 
           {tab === 'reports' && (
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              {data.categoryStats.map((stat) => (
-                <div key={stat.category} className="rounded-xl border border-slate-200 bg-white p-4">
-                  <p className="text-xs font-semibold text-slate-900">{stat.category}</p>
-                  <p className="mt-2 tabular-nums text-xl font-bold text-[#B91C2B]">
-                    {stat.productCount} listings
-                  </p>
-                  <p className="mt-0.5 tabular-nums text-xs text-slate-500">
-                    {stat.sellerCount} primary sellers
-                  </p>
-                </div>
-              ))}
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-slate-900">
+                  Marketplace Categories ({data.categoryStats.length})
+                </h2>
+                <span className="text-xs text-slate-500">
+                  Live listing &amp; seller breakdown across all 25 main categories
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                {data.categoryStats.map((stat) => (
+                  <div key={stat.category} className="rounded-xl border border-slate-200 bg-white p-4">
+                    <p className="text-xs font-semibold text-slate-900 line-clamp-2 min-h-[2rem]">
+                      {stat.category}
+                    </p>
+                    <p className="mt-2 tabular-nums text-lg font-bold text-[#B91C2B]">
+                      {stat.productCount} listings
+                    </p>
+                    <p className="mt-0.5 tabular-nums text-xs text-slate-500">
+                      {stat.sellerCount} primary sellers
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 

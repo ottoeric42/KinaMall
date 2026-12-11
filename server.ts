@@ -4,6 +4,7 @@ import path from 'path';
 import {
   createStandardConfig,
   MARKETPLACE_CATEGORIES,
+  normalizeMarketplaceCategory,
   PLAN_ENTITLEMENTS,
   THEME_PRESETS,
 } from './src/config/themes.ts';
@@ -244,11 +245,13 @@ function createTenantRecord(params: {
 
   if (plan !== 'starter') {
     const themeByCategory =
-      category === 'Fashion'
+      category === 'Fashion & Clothing'
         ? 'theme-fashion'
-        : category === 'Electronics' || category === 'Vehicles'
+        : category === 'Electronics & Technology' ||
+            category === 'Vehicles & Automotive' ||
+            category === 'Energy & Renewable Solutions'
           ? 'theme-electronics'
-          : category === 'Groceries' || category === 'Agriculture'
+          : category === 'Groceries & Food' || category === 'Agriculture & Farming'
             ? 'theme-groceries'
             : 'theme-general';
     const preset = THEME_PRESETS[themeByCategory];
@@ -293,11 +296,11 @@ function createTenantRecord(params: {
   };
 
   const starterVariant =
-    category === 'Fashion'
+    category === 'Fashion & Clothing'
       ? 'fashion'
-      : category === 'Electronics'
+      : category === 'Electronics & Technology' || category === 'Energy & Renewable Solutions'
         ? 'audio'
-        : category === 'Groceries' || category === 'Agriculture'
+        : category === 'Groceries & Food' || category === 'Agriculture & Farming'
           ? 'pantry'
           : 'object';
 
@@ -309,7 +312,12 @@ function createTenantRecord(params: {
     title: `${name} Signature Item`,
     category,
     marketplaceCategory: category,
-    price: category === 'Groceries' || category === 'Agriculture' ? 45 : category === 'Electronics' ? 390 : 145,
+    price:
+      category === 'Groceries & Food' || category === 'Agriculture & Farming'
+        ? 45
+        : category === 'Electronics & Technology' || category === 'Energy & Renewable Solutions'
+          ? 390
+          : 145,
     unitLabel: 'Edition 01',
     stock: 25,
     sku: `${slug.slice(0, 3).toUpperCase()}-001`,
@@ -626,7 +634,7 @@ export function createApiApp(): express.Express {
       const category: MarketplaceCategory =
         body.storeCategory && VALID_MARKETPLACE_CATEGORIES.has(body.storeCategory)
           ? body.storeCategory
-          : 'More';
+          : normalizeMarketplaceCategory(body.storeCategory, 'Home & Living');
       const location = sanitizeText(body.storeLocation, 60, 'Port Moresby, NCD');
       const plan: SubscriptionPlan =
         body.plan && body.plan in PLAN_ENTITLEMENTS ? body.plan : 'starter';
@@ -1262,7 +1270,7 @@ export function createApiApp(): express.Express {
       const category: MarketplaceCategory =
         body.category && VALID_MARKETPLACE_CATEGORIES.has(body.category)
           ? body.category
-          : 'More';
+          : normalizeMarketplaceCategory(body.category, 'Home & Living');
       const location = sanitizeText(body.location, 60, 'Port Moresby, NCD');
       const plan: SubscriptionPlan =
         body.plan && body.plan in PLAN_ENTITLEMENTS ? body.plan : 'starter';
@@ -1627,11 +1635,13 @@ export function createApiApp(): express.Express {
       }
 
       const variant =
-        marketplaceCategory === 'Fashion'
+        marketplaceCategory === 'Fashion & Clothing'
           ? 'fashion'
-          : marketplaceCategory === 'Electronics'
+          : marketplaceCategory === 'Electronics & Technology' ||
+              marketplaceCategory === 'Energy & Renewable Solutions'
             ? 'audio'
-            : marketplaceCategory === 'Groceries' || marketplaceCategory === 'Agriculture'
+            : marketplaceCategory === 'Groceries & Food' ||
+                marketplaceCategory === 'Agriculture & Farming'
               ? 'pantry'
               : 'object';
 
@@ -2088,6 +2098,12 @@ export function createApiApp(): express.Express {
         if (req.body?.plan && req.body.plan in PLAN_ENTITLEMENTS) {
           tenant.plan = req.body.plan;
         }
+        if (
+          typeof req.body?.category === 'string' &&
+          VALID_MARKETPLACE_CATEGORIES.has(req.body.category as MarketplaceCategory)
+        ) {
+          tenant.category = req.body.category as MarketplaceCategory;
+        }
         tenant.updatedAt = new Date().toISOString();
         updated = tenant;
       });
@@ -2149,6 +2165,31 @@ export function createApiApp(): express.Express {
         const p = draft.products.find((item) => item.id === req.params.productId);
         if (!p) return;
         p.moderationStatus = status;
+        updated = p;
+      });
+      if (!updated) {
+        res.status(404).json({ error: 'Product not found.' });
+        return;
+      }
+      res.json({ product: updated });
+    })
+  );
+
+  app.patch(
+    '/api/admin/products/:productId/category',
+    requireAuth,
+    requireRole('admin'),
+    asyncRoute(async (req, res) => {
+      const nextCategory = req.body?.marketplaceCategory as MarketplaceCategory;
+      if (!nextCategory || !VALID_MARKETPLACE_CATEGORIES.has(nextCategory)) {
+        res.status(400).json({ error: 'Invalid marketplace category.' });
+        return;
+      }
+      let updated: Product | null = null;
+      await updateDb((draft) => {
+        const p = draft.products.find((item) => item.id === req.params.productId);
+        if (!p) return;
+        p.marketplaceCategory = nextCategory;
         updated = p;
       });
       if (!updated) {
