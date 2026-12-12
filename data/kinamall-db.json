@@ -216,7 +216,8 @@
       "createdAt": "2026-12-07T15:26:10.918Z",
       "updatedAt": "2026-12-07T15:26:10.918Z",
       "location": "Port Moresby, NCD",
-      "status": "active"
+      "status": "active",
+      "verified": true
     },
     {
       "id": "seller-kora",
@@ -434,7 +435,8 @@
       "createdAt": "2026-12-07T15:26:10.918Z",
       "updatedAt": "2026-12-07T15:26:10.918Z",
       "location": "Port Moresby, NCD",
-      "status": "active"
+      "status": "active",
+      "verified": false
     },
     {
       "id": "seller-voltlab",
@@ -653,7 +655,8 @@
       "createdAt": "2026-12-07T15:26:10.918Z",
       "updatedAt": "2026-12-07T15:26:10.918Z",
       "location": "Port Moresby, NCD",
-      "status": "active"
+      "status": "active",
+      "verified": true
     },
     {
       "id": "seller-verdant",
@@ -855,7 +858,8 @@
       "createdAt": "2026-12-07T15:26:10.918Z",
       "updatedAt": "2026-12-07T15:26:10.918Z",
       "location": "Port Moresby, NCD",
-      "status": "active"
+      "status": "active",
+      "verified": false
     }
   ],
   "products": [
@@ -888,7 +892,10 @@
           "label": "Process",
           "value": "Washed Sun-Dried"
         }
-      ]
+      ],
+      "viewCount": 0,
+      "clickCount": 0,
+      "createdAt": "2026-12-04T08:00:00.000Z"
     },
     {
       "id": "prod-vl-solar",
@@ -919,7 +926,10 @@
           "label": "Warranty",
           "value": "2 Years Local"
         }
-      ]
+      ],
+      "viewCount": 0,
+      "clickCount": 0,
+      "createdAt": "2026-12-04T02:00:00.000Z"
     },
     {
       "id": "prod-hg-chair",
@@ -950,7 +960,10 @@
           "label": "Seat Height",
           "value": "42 cm"
         }
-      ]
+      ],
+      "viewCount": 0,
+      "clickCount": 0,
+      "createdAt": "2026-12-03T20:00:00.000Z"
     },
     {
       "id": "prod-ka-1",
@@ -981,7 +994,10 @@
           "label": "Fit",
           "value": "Relaxed Tailored"
         }
-      ]
+      ],
+      "viewCount": 0,
+      "clickCount": 0,
+      "createdAt": "2026-12-03T14:00:00.000Z"
     },
     {
       "id": "prod-ka-2",
@@ -1012,7 +1028,10 @@
           "label": "Hardware",
           "value": "Solid Brass"
         }
-      ]
+      ],
+      "viewCount": 0,
+      "clickCount": 0,
+      "createdAt": "2026-12-03T08:00:00.000Z"
     },
     {
       "id": "prod-vl-1",
@@ -1043,7 +1062,10 @@
           "label": "Cable",
           "value": "Detachable 3.5/6.3mm"
         }
-      ]
+      ],
+      "viewCount": 0,
+      "clickCount": 0,
+      "createdAt": "2026-12-03T02:00:00.000Z"
     },
     {
       "id": "prod-vm-1",
@@ -1074,7 +1096,10 @@
           "label": "Origin",
           "value": "Partner Growers"
         }
-      ]
+      ],
+      "viewCount": 0,
+      "clickCount": 0,
+      "createdAt": "2026-12-02T20:00:00.000Z"
     },
     {
       "id": "prod-hg-1",
@@ -1105,7 +1130,10 @@
           "label": "Height",
           "value": "21 cm"
         }
-      ]
+      ],
+      "viewCount": 0,
+      "clickCount": 0,
+      "createdAt": "2026-12-02T14:00:00.000Z"
     },
     {
       "id": "prod-vl-4wd",
@@ -1135,7 +1163,10 @@
           "label": "Flow Rate",
           "value": "160 L/min"
         }
-      ]
+      ],
+      "viewCount": 0,
+      "clickCount": 0,
+      "createdAt": "2026-12-02T08:00:00.000Z"
     },
     {
       "id": "prod-hg-service",
@@ -1165,7 +1196,10 @@
           "label": "Area",
           "value": "Port Moresby & Lae"
         }
-      ]
+      ],
+      "viewCount": 0,
+      "clickCount": 0,
+      "createdAt": "2026-12-02T02:00:00.000Z"
     },
     {
       "id": "prod-hh-cocoa",
@@ -1195,7 +1229,10 @@
           "label": "Net Weight",
           "value": "500g"
         }
-      ]
+      ],
+      "viewCount": 0,
+      "clickCount": 0,
+      "createdAt": "2026-12-01T20:00:00.000Z"
     },
     {
       "id": "prod-vl-2",
@@ -1225,7 +1262,10 @@
           "label": "Output",
           "value": "3.2W @ 32Ω"
         }
-      ]
+      ],
+      "viewCount": 0,
+      "clickCount": 0,
+      "createdAt": "2026-12-01T14:00:00.000Z"
     }
   ],
   "orders": [

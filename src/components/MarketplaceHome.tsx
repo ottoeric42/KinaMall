@@ -40,7 +40,20 @@ import {
   Zap,
 } from 'lucide-react';
 import { formatKina, MARKETPLACE_CATEGORIES, PLAN_ENTITLEMENTS, THEME_PRESETS } from '../config/themes.ts';
-import type { MarketplaceCategory, Product, SellerTenant } from '../types/storefront.ts';
+import {
+  buildDiscoverySections,
+  computeProductSalesMap,
+  getActiveTenantIdSet,
+  sortProductsByMode,
+} from '../lib/discovery.ts';
+import type {
+  DiscoverySortMode,
+  MarketplaceCategory,
+  Order,
+  Product,
+  SellerTenant,
+} from '../types/storefront.ts';
+import { DiscoverStoreCard } from './DiscoverStoreCard.tsx';
 import { ProductVisual } from './ProductVisual.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import type { MarketplaceSectionTab } from './MarketplaceHeader.tsx';
@@ -49,17 +62,21 @@ interface MarketplaceHomeProps {
   mode: 'home' | 'search' | 'stores';
   tenants: SellerTenant[];
   products: Product[];
+  orders: Order[];
   searchQuery: string;
   selectedCategory: MarketplaceCategory | 'All';
+  sortBy: DiscoverySortMode;
   savedProductIds: string[];
   onSelectCategory: (cat: MarketplaceCategory | 'All') => void;
   onSearchChange: (q: string) => void;
+  onSortChange: (sort: DiscoverySortMode) => void;
   onNavigateTab: (tab: MarketplaceSectionTab) => void;
   onVisitStorefront: (slug: string) => void;
   onOpenStudio: (slug: string) => void;
   onOpenOnboarding: () => void;
   onAddToCart: (product: Product) => void;
   onToggleSaveProduct: (productId: string) => void;
+  onTrackEngagement: (productId: string, type: 'view' | 'click') => void;
   onResolveHost: (hostInput: string) => Promise<string | null>;
 }
 
@@ -95,20 +112,23 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
   mode,
   tenants,
   products,
+  orders,
   searchQuery,
   selectedCategory,
+  sortBy,
   savedProductIds,
   onSelectCategory,
   onSearchChange,
+  onSortChange,
   onNavigateTab,
   onVisitStorefront,
   onOpenStudio,
   onOpenOnboarding,
   onAddToCart,
   onToggleSaveProduct,
+  onTrackEngagement,
   onResolveHost,
 }) => {
-  const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc'>('featured');
   const [selectedSellerFilter, setSelectedSellerFilter] = useState<string>('All');
   const [showAllHomeCategories, setShowAllHomeCategories] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -126,10 +146,27 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
     [tenants]
   );
 
+  const activeTenantIds = useMemo(() => getActiveTenantIdSet(tenants), [tenants]);
+
+  const salesMap = useMemo(() => computeProductSalesMap(orders), [orders]);
+
+  const discoverySections = useMemo(
+    () =>
+      buildDiscoverySections({
+        products,
+        tenants,
+        orders,
+        limit: 8,
+      }),
+    [products, tenants, orders]
+  );
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = products.filter((p) => {
       if (p.moderationStatus !== 'approved') return false;
+      if (!activeTenantIds.has(p.sellerId)) return false;
+      if (p.stock <= 0) return false;
       const catMatch = selectedCategory === 'All' || p.marketplaceCategory === selectedCategory;
       const sellerMatch =
         selectedSellerFilter === 'All' || p.sellerSlug === selectedSellerFilter;
@@ -143,19 +180,19 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
       return catMatch && sellerMatch && qMatch;
     });
 
-    if (sortBy === 'price-asc') {
-      return [...list].sort((a, b) => a.price - b.price);
-    }
-    if (sortBy === 'price-desc') {
-      return [...list].sort((a, b) => b.price - a.price);
-    }
-    return [...list].sort((a, b) => Number(b.featured) - Number(a.featured));
-  }, [products, selectedCategory, selectedSellerFilter, searchQuery, sortBy]);
+    return sortProductsByMode(list, sortBy, salesMap);
+  }, [products, activeTenantIds, selectedCategory, selectedSellerFilter, searchQuery, sortBy, salesMap]);
 
-  const featuredProducts = useMemo(() => {
-    const base = filteredProducts.filter((p) => p.featured);
-    return base.length >= 4 ? base : filteredProducts;
-  }, [filteredProducts]);
+  const openProductDetail = (product: Product) => {
+    onTrackEngagement(product.id, 'view');
+    setSelectedProduct(product);
+  };
+
+  const navigateWithDiscoverySort = (sort: DiscoverySortMode) => {
+    onSelectCategory('All');
+    onSortChange(sort);
+    onNavigateTab('search');
+  };
 
   const handleHostSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,7 +211,7 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
         <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-50">
           <button
             type="button"
-            onClick={() => setSelectedProduct(product)}
+            onClick={() => openProductDetail(product)}
             className="h-full w-full text-left cursor-pointer"
           >
             <ProductVisual product={product} className="h-full w-full" />
@@ -211,7 +248,7 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
 
             <button
               type="button"
-              onClick={() => setSelectedProduct(product)}
+              onClick={() => openProductDetail(product)}
               className="mt-1 line-clamp-2 text-left text-xs font-semibold leading-snug text-slate-900 hover:underline sm:text-sm cursor-pointer"
             >
               {product.title}
@@ -421,8 +458,8 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
             </div>
           </section>
 
-          {/* Featured Products — Two-Column Grid on Mobile */}
-          <section className="mx-auto max-w-7xl px-4 py-4 md:px-6 md:py-8">
+          {/* 1. Featured Products (Existing Admin-Controlled Selection) */}
+          <section className="mx-auto max-w-7xl px-4 py-4 md:px-6 md:py-6">
             <div className="flex items-baseline justify-between gap-4">
               <div>
                 <h2
@@ -437,83 +474,154 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => onNavigateTab('search')}
-                className="text-xs font-semibold text-[#B91C2B] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => navigateWithDiscoverySort('featured')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#B91C2B] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Explore All ({products.filter((p) => p.moderationStatus === 'approved').length})
+                <span>View All</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-5 lg:grid-cols-4">
-              {featuredProducts.slice(0, 8).map(renderProductCard)}
+              {discoverySections.featured.slice(0, 8).map(renderProductCard)}
             </div>
           </section>
 
-          {/* Independent Seller Storefronts Strip */}
+          {/* 2. Trending Now (Engagement & Recent Purchase Momentum) */}
+          <section className="mx-auto max-w-7xl px-4 py-4 md:px-6 md:py-6">
+            <div className="flex items-baseline justify-between gap-4">
+              <div>
+                <h2
+                  className="text-lg font-bold tracking-tight text-slate-900 md:text-2xl"
+                  style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
+                >
+                  Trending Now
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Rising shopper views, clicks, and recent marketplace demand across PNG
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateWithDiscoverySort('trending')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#B91C2B] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>View All</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-5 lg:grid-cols-4">
+              {discoverySections.trending.slice(0, 4).map(renderProductCard)}
+            </div>
+          </section>
+
+          {/* 3. New Arrivals (Newest Active Approved Listings) */}
+          <section className="mx-auto max-w-7xl px-4 py-4 md:px-6 md:py-6">
+            <div className="flex items-baseline justify-between gap-4">
+              <div>
+                <h2
+                  className="text-lg font-bold tracking-tight text-slate-900 md:text-2xl"
+                  style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
+                >
+                  New Arrivals
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Latest approved listings published by independent KinaMall sellers
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateWithDiscoverySort('newest')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#B91C2B] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>View All</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-5 lg:grid-cols-4">
+              {discoverySections.newArrivals.slice(0, 4).map(renderProductCard)}
+            </div>
+          </section>
+
+          {/* 4. Best Sellers (Ranked by Actual Completed Sales Volume) */}
+          <section className="mx-auto max-w-7xl px-4 py-4 md:px-6 md:py-6">
+            <div className="flex items-baseline justify-between gap-4">
+              <div>
+                <h2
+                  className="text-lg font-bold tracking-tight text-slate-900 md:text-2xl"
+                  style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
+                >
+                  Best Sellers
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Highest sales volume from verified customer orders
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateWithDiscoverySort('bestsellers')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#B91C2B] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>View All</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            {discoverySections.bestSellers.length === 0 ? (
+              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-600">
+                Best seller rankings update automatically as verified customer orders are completed.
+              </div>
+            ) : (
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-5 lg:grid-cols-4">
+                {discoverySections.bestSellers.slice(0, 4).map(renderProductCard)}
+              </div>
+            )}
+          </section>
+
+          {/* Discover Stores */}
           <section className="mx-auto max-w-7xl px-4 py-8 md:px-6">
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 md:p-8">
-              <div className="flex flex-wrap items-baseline justify-between gap-4">
-                <div>
+            <div className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-5 md:p-7">
+              <div className="flex items-start justify-between gap-3 sm:items-end">
+                <div className="min-w-0">
                   <h2
                     className="text-lg font-bold tracking-tight text-slate-900 md:text-2xl"
                     style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
                   >
-                    Independent Seller Storefronts
+                    Discover Stores
                   </h2>
                   <p className="mt-1 text-xs text-slate-600 md:text-sm">
-                    Visit dedicated seller storefronts at{' '}
-                    <span className="font-mono text-slate-900">{'{seller-slug}'}.kinamall.com</span>
+                    Explore independent PNG businesses and shop directly from their online stores.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('stores')}
-                  className="text-xs font-semibold text-[#B91C2B] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B91C2B] hover:underline whitespace-nowrap shrink-0 cursor-pointer md:text-sm"
                 >
-                  Browse All {activeTenants.length} Stores
+                  <span>Browse All Stores</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
 
-              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {activeTenants.slice(0, 4).map((tenant) => (
-                  <div
-                    key={tenant.id}
-                    className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4"
-                  >
-                    <div>
-                      <div className="flex items-center gap-3">
-                        <span
-                          style={{ backgroundColor: tenant.publishedConfig.colors.accent }}
-                          className="flex h-10 w-10 items-center justify-center rounded-lg text-xs font-bold text-white shrink-0"
-                        >
-                          {tenant.publishedConfig.brandMarkText}
-                        </span>
-                        <div className="min-w-0">
-                          <h3 className="truncate text-sm font-semibold text-slate-900">{tenant.name}</h3>
-                          <p className="truncate font-mono text-[11px] text-slate-500">
-                            {tenant.slug}.kinamall.com
-                          </p>
-                        </div>
-                      </div>
-                      <p className="mt-3 text-xs text-slate-600 line-clamp-2">
-                        {tenant.publishedConfig.tagline}
-                      </p>
-                      <p className="mt-2 text-[11px] text-slate-500">
-                        {tenant.category} · {tenant.location}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onVisitStorefront(tenant.slug)}
-                      className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white py-2 text-xs font-semibold text-slate-900 hover:bg-slate-50 cursor-pointer"
-                    >
-                      Visit Storefront
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                ))}
-              </div>
+              {activeTenants.length === 0 ? (
+                <div className="mt-5 rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-500">
+                  No active seller storefronts are published right now.
+                </div>
+              ) : (
+                <div className="mt-5 flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0 lg:grid-cols-4 lg:gap-5">
+                  {activeTenants.slice(0, 4).map((tenant) => (
+                    <DiscoverStoreCard
+                      key={tenant.id}
+                      tenant={tenant}
+                      categoryIcon={CATEGORY_ICON_MAP[tenant.category] || Store}
+                      onVisitStorefront={onVisitStorefront}
+                      className="w-[80vw] max-w-[300px] shrink-0 snap-start sm:w-auto sm:max-w-none"
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           </section>
         </>
@@ -571,10 +679,13 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
               <select
                 aria-label="Sort products"
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                onChange={(e) => onSortChange(e.target.value as DiscoverySortMode)}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
               >
                 <option value="featured">Sort: Featured</option>
+                <option value="trending">Sort: Trending Now</option>
+                <option value="newest">Sort: New Arrivals</option>
+                <option value="bestsellers">Sort: Best Sellers</option>
                 <option value="price-asc">Price: Low to High</option>
                 <option value="price-desc">Price: High to Low</option>
               </select>

@@ -127,6 +127,7 @@ export interface SellerTenant {
   location: string;
   plan: SubscriptionPlan;
   status: 'active' | 'suspended';
+  verified?: boolean;
   ownerUserId?: string;
   description: string;
   businessInfo: SellerBusinessInfo;
@@ -142,6 +143,14 @@ export interface ProductSpec {
   label: string;
   value: string;
 }
+
+export type DiscoverySortMode =
+  | 'featured'
+  | 'trending'
+  | 'newest'
+  | 'bestsellers'
+  | 'price-asc'
+  | 'price-desc';
 
 export interface Product {
   id: string;
@@ -159,6 +168,10 @@ export interface Product {
   moderationStatus: 'approved' | 'pending' | 'flagged';
   rating: number;
   reviewCount: number;
+  viewCount?: number;
+  clickCount?: number;
+  lastEngagedAt?: string;
+  createdAt?: string;
   imageUrl?: string;
   visualVariant: 'ceramic' | 'leather' | 'audio' | 'fashion' | 'pantry' | 'object';
   accentHex: string;

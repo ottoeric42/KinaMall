@@ -36,7 +36,15 @@ import {
 } from './server/profilesDb.ts';
 import { getDb, getFallbackReason, getPersistenceMode, updateDb } from './server/storeDb.ts';
 import { createServerSupabaseAuthClient, verifySupabaseConnectivity } from './server/supabase.ts';
+import {
+  buildDiscoverySections,
+  computeProductSalesMap,
+  getActiveTenantIdSet,
+  isProductDiscoverable,
+  sortProductsByMode,
+} from './src/lib/discovery.ts';
 import type {
+  DiscoverySortMode,
   MarketplaceCategory,
   Order,
   OrderItem,
@@ -273,6 +281,7 @@ function createTenantRecord(params: {
     location,
     plan,
     status: 'active',
+    verified: false,
     ownerUserId,
     description: tagline,
     businessInfo: {
@@ -325,6 +334,9 @@ function createTenantRecord(params: {
     moderationStatus: 'approved',
     rating: 4.9,
     reviewCount: 1,
+    viewCount: 0,
+    clickCount: 0,
+    createdAt: now,
     visualVariant: starterVariant,
     accentHex: baseConfig.colors.accent,
     description: `Flagship listing from ${name} (${location}), backed by unified KinaMall checkout.`,
@@ -1661,6 +1673,9 @@ export function createApiApp(): express.Express {
         moderationStatus: 'approved',
         rating: 5.0,
         reviewCount: 0,
+        viewCount: 0,
+        clickCount: 0,
+        createdAt: new Date().toISOString(),
         visualVariant: variant,
         accentHex: tenant.publishedConfig.colors.accent,
         description,
@@ -1795,6 +1810,83 @@ export function createApiApp(): express.Express {
   // ===========================================================================
 
   app.get(
+    '/api/marketplace/discovery',
+    asyncRoute(async (req, res) => {
+      const db = await getDb();
+      const rawLimit = Number(req.query.limit);
+      const limit = Number.isFinite(rawLimit)
+        ? Math.max(1, Math.min(24, Math.floor(rawLimit)))
+        : 8;
+
+      const discovery = buildDiscoverySections({
+        products: db.products,
+        tenants: db.tenants,
+        orders: db.orders,
+        limit,
+      });
+
+      const salesCounts: Record<string, number> = {};
+      for (const [productId, stats] of discovery.salesMap.entries()) {
+        salesCounts[productId] = stats.unitsSold;
+      }
+
+      res.json({
+        featured: discovery.featured,
+        trending: discovery.trending,
+        newArrivals: discovery.newArrivals,
+        bestSellers: discovery.bestSellers,
+        salesCounts,
+        stats: {
+          eligibleCount: discovery.eligibleCount,
+          featuredCount: discovery.featured.length,
+          trendingCount: discovery.trending.length,
+          newArrivalsCount: discovery.newArrivals.length,
+          bestSellersCount: discovery.bestSellers.length,
+        },
+      });
+    })
+  );
+
+  app.post(
+    '/api/products/:productId/engagement',
+    asyncRoute(async (req, res) => {
+      const eventType = req.body?.type === 'click' ? 'click' : req.body?.type === 'view' ? 'view' : null;
+      if (!eventType) {
+        res.status(400).json({ error: 'Engagement type must be "view" or "click".' });
+        return;
+      }
+
+      let updated: { productId: string; viewCount: number; clickCount: number; lastEngagedAt: string } | null = null;
+      await updateDb((draft) => {
+        const prod = draft.products.find((p) => p.id === req.params.productId);
+        if (!prod || prod.moderationStatus !== 'approved') return;
+        const tenant = draft.tenants.find((t) => t.id === prod.sellerId);
+        if (!tenant || tenant.status !== 'active') return;
+
+        const nowIso = new Date().toISOString();
+        if (eventType === 'view') {
+          prod.viewCount = (prod.viewCount ?? 0) + 1;
+        } else {
+          prod.clickCount = (prod.clickCount ?? 0) + 1;
+        }
+        prod.lastEngagedAt = nowIso;
+        updated = {
+          productId: prod.id,
+          viewCount: prod.viewCount ?? 0,
+          clickCount: prod.clickCount ?? 0,
+          lastEngagedAt: nowIso,
+        };
+      });
+
+      if (!updated) {
+        res.status(404).json({ error: 'Active approved product not found.' });
+        return;
+      }
+      res.json(updated);
+    })
+  );
+
+  app.get(
     '/api/products',
     asyncRoute(async (req, res) => {
       const db = await getDb();
@@ -1803,10 +1895,20 @@ export function createApiApp(): express.Express {
       const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
       const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
       const includeUnapproved = req.query.includeAll === 'true';
+      const inStockOnly = req.query.inStock === 'true';
+      const sortParam = typeof req.query.sort === 'string' ? req.query.sort.trim() : '';
+      const rawLimit = Number(req.query.limit);
+      const rawOffset = Number(req.query.offset);
+
+      const activeTenantIds = getActiveTenantIdSet(db.tenants);
 
       let filtered = includeUnapproved
         ? db.products
-        : db.products.filter((p) => p.moderationStatus === 'approved');
+        : db.products.filter((p) =>
+            inStockOnly
+              ? isProductDiscoverable(p, activeTenantIds)
+              : p.moderationStatus === 'approved' && activeTenantIds.has(p.sellerId)
+          );
 
       if (sellerSlug) {
         filtered = filtered.filter((p) => p.sellerSlug === sellerSlug);
@@ -1829,7 +1931,27 @@ export function createApiApp(): express.Express {
         );
       }
 
-      res.json({ products: filtered });
+      const validSorts = new Set<DiscoverySortMode>([
+        'featured',
+        'trending',
+        'newest',
+        'bestsellers',
+        'price-asc',
+        'price-desc',
+      ]);
+      if (validSorts.has(sortParam as DiscoverySortMode)) {
+        const salesMap = computeProductSalesMap(db.orders);
+        filtered = sortProductsByMode(filtered, sortParam as DiscoverySortMode, salesMap);
+      }
+
+      const totalCount = filtered.length;
+      if (Number.isFinite(rawLimit) && rawLimit > 0) {
+        const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
+        const limit = Math.min(100, Math.floor(rawLimit));
+        filtered = filtered.slice(offset, offset + limit);
+      }
+
+      res.json({ products: filtered, totalCount });
     })
   );
 
@@ -1955,6 +2077,8 @@ export function createApiApp(): express.Express {
           const prod = draftDb.products.find((p) => p.id === item.productId);
           if (prod) {
             prod.stock = Math.max(0, prod.stock - item.quantity);
+            prod.clickCount = (prod.clickCount ?? 0) + 1;
+            prod.lastEngagedAt = now;
           }
         }
         draftDb.orders.unshift(order);
@@ -2095,6 +2219,9 @@ export function createApiApp(): express.Express {
         if (req.body?.status === 'active' || req.body?.status === 'suspended') {
           tenant.status = req.body.status;
         }
+        if (typeof req.body?.verified === 'boolean') {
+          tenant.verified = req.body.verified;
+        }
         if (req.body?.plan && req.body.plan in PLAN_ENTITLEMENTS) {
           tenant.plan = req.body.plan;
         }
@@ -2190,6 +2317,30 @@ export function createApiApp(): express.Express {
         const p = draft.products.find((item) => item.id === req.params.productId);
         if (!p) return;
         p.marketplaceCategory = nextCategory;
+        updated = p;
+      });
+      if (!updated) {
+        res.status(404).json({ error: 'Product not found.' });
+        return;
+      }
+      res.json({ product: updated });
+    })
+  );
+
+  app.patch(
+    '/api/admin/products/:productId/featured',
+    requireAuth,
+    requireRole('admin'),
+    asyncRoute(async (req, res) => {
+      if (typeof req.body?.featured !== 'boolean') {
+        res.status(400).json({ error: 'featured boolean is required.' });
+        return;
+      }
+      let updated: Product | null = null;
+      await updateDb((draft) => {
+        const p = draft.products.find((item) => item.id === req.params.productId);
+        if (!p) return;
+        p.featured = req.body.featured;
         updated = p;
       });
       if (!updated) {

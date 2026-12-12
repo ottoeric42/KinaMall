@@ -141,7 +141,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
   const updateSeller = async (
     slug: string,
-    patch: { status?: 'active' | 'suspended'; plan?: SubscriptionPlan; category?: MarketplaceCategory }
+    patch: {
+      status?: 'active' | 'suspended';
+      verified?: boolean;
+      plan?: SubscriptionPlan;
+      category?: MarketplaceCategory;
+    }
   ) => {
     if (!authToken) return;
     const res = await fetch(`/api/admin/sellers/${slug}`, {
@@ -212,6 +217,23 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       await loadOverview();
       onDataMutated();
       showToast(`Product category updated to ${marketplaceCategory}.`);
+    }
+  };
+
+  const toggleProductFeatured = async (productId: string, featured: boolean) => {
+    if (!authToken) return;
+    const res = await fetch(`/api/admin/products/${productId}/featured`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ featured }),
+    });
+    if (res.ok) {
+      await loadOverview();
+      onDataMutated();
+      showToast(featured ? 'Product added to Featured Products.' : 'Product removed from Featured Products.');
     }
   };
 
@@ -449,21 +471,37 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         </select>
                       </td>
                       <td className="px-4 py-3">
-                        <span
-                          className={`font-semibold ${
-                            s.status === 'active' ? 'text-emerald-700' : 'text-[#B91C2B]'
-                          }`}
-                        >
-                          {s.status}
-                        </span>
+                        <div className="flex flex-col gap-0.5">
+                          <span
+                            className={`font-semibold ${
+                              s.status === 'active' ? 'text-emerald-700' : 'text-[#B91C2B]'
+                            }`}
+                          >
+                            {s.status}
+                          </span>
+                          <span
+                            className={`text-[11px] font-medium ${
+                              s.verified ? 'text-emerald-700' : 'text-slate-400'
+                            }`}
+                          >
+                            {s.verified ? 'Verified Store' : 'Unverified'}
+                          </span>
+                        </div>
                       </td>
-                      <td className="px-4 py-3 text-right space-x-2">
+                      <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => onOpenStorefront(s.slug)}
                           className="rounded border border-slate-300 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                         >
                           Visit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateSeller(s.slug, { verified: !s.verified })}
+                          className="rounded border border-slate-300 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          {s.verified ? 'Unverify' : 'Verify'}
                         </button>
                         <button
                           type="button"
@@ -558,6 +596,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                       <th className="px-4 py-3 font-semibold">Category</th>
                       <th className="px-4 py-3 font-semibold">Seller</th>
                       <th className="px-4 py-3 font-semibold">Price</th>
+                      <th className="px-4 py-3 font-semibold">Featured</th>
                       <th className="px-4 py-3 font-semibold">Moderation</th>
                     </tr>
                   </thead>
@@ -592,6 +631,19 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                           </td>
                           <td className="px-4 py-3 text-slate-600">{p.sellerName}</td>
                           <td className="px-4 py-3 tabular-nums font-medium">{formatKina(p.price)}</td>
+                          <td className="px-4 py-3">
+                            <button
+                              type="button"
+                              onClick={() => toggleProductFeatured(p.id, !p.featured)}
+                              className={`rounded-md border px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                                p.featured
+                                  ? 'border-[#B91C2B] bg-red-50 text-[#B91C2B]'
+                                  : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              {p.featured ? 'Featured' : 'Standard'}
+                            </button>
+                          </td>
                           <td className="px-4 py-3">
                             <select
                               aria-label={`Moderation status for ${p.title}`}

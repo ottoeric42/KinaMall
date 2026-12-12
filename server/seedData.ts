@@ -50,6 +50,7 @@ export function createSeedDatabase(): KinaMallDatabase {
     location: 'Port Moresby, NCD',
     plan: 'starter',
     status: 'active',
+    verified: true,
     description:
       'Independent Port Moresby homeware and daily carry workshop operating on the Standard KinaMall storefront.',
     businessInfo: {
@@ -128,6 +129,7 @@ export function createSeedDatabase(): KinaMallDatabase {
     location: 'Boroko, Port Moresby',
     plan: 'growth',
     status: 'active',
+    verified: false,
     description:
       'Independent ready-to-wear and heritage leather studio featuring bespoke editorial storefront styling.',
     businessInfo: {
@@ -208,6 +210,7 @@ export function createSeedDatabase(): KinaMallDatabase {
     location: 'Lae, Morobe',
     plan: 'enterprise',
     status: 'active',
+    verified: true,
     description:
       'Electronics, solar power, and audio hardware specialist running Enterprise custom layouts and custom domain mapping.',
     businessInfo: {
@@ -281,6 +284,7 @@ export function createSeedDatabase(): KinaMallDatabase {
     location: 'Goroka, Eastern Highlands',
     plan: 'enterprise',
     status: 'active',
+    verified: false,
     description:
       'Highlands coffee cooperative and fresh pantry grocer serving households and cafes across Papua New Guinea.',
     businessInfo: {
@@ -602,6 +606,13 @@ export function createSeedDatabase(): KinaMallDatabase {
       ],
     },
   ];
+
+  const baseMs = Date.parse('2026-12-01T08:00:00.000Z');
+  for (let i = 0; i < products.length; i++) {
+    products[i].createdAt = new Date(baseMs + (products.length - i) * 6 * 3600 * 1000).toISOString();
+    products[i].viewCount = 0;
+    products[i].clickCount = 0;
+  }
 
   const orders: Order[] = [
     {

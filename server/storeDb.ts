@@ -67,6 +67,7 @@ interface SellerTenantRow {
   location: string;
   plan: SellerTenant['plan'];
   status: SellerTenant['status'];
+  verified?: boolean;
   owner_user_id: string | null;
   description: string;
   business_info: SellerTenant['businessInfo'];
@@ -94,6 +95,10 @@ interface ProductRow {
   moderation_status: Product['moderationStatus'];
   rating: number | string;
   review_count: number;
+  view_count?: number;
+  click_count?: number;
+  last_engaged_at?: string | null;
+  created_at?: string;
   image_url: string | null;
   visual_variant: Product['visualVariant'];
   accent_hex: string;
@@ -155,6 +160,7 @@ function toTenantModel(r: SellerTenantRow): SellerTenant {
     location: r.location,
     plan: r.plan,
     status: r.status,
+    verified: Boolean(r.verified ?? false),
     ownerUserId: r.owner_user_id || undefined,
     description: r.description,
     businessInfo: r.business_info,
@@ -167,8 +173,8 @@ function toTenantModel(r: SellerTenantRow): SellerTenant {
   };
 }
 
-function toTenantRow(t: SellerTenant): SellerTenantRow {
-  return {
+function toTenantRow(t: SellerTenant, includeVerified = true): SellerTenantRow {
+  const row: SellerTenantRow = {
     id: t.id,
     slug: t.slug,
     name: t.name,
@@ -186,6 +192,10 @@ function toTenantRow(t: SellerTenant): SellerTenantRow {
     created_at: t.createdAt,
     updated_at: t.updatedAt,
   };
+  if (includeVerified) {
+    row.verified = Boolean(t.verified);
+  }
+  return row;
 }
 
 function toProductModel(r: ProductRow): Product {
@@ -205,6 +215,10 @@ function toProductModel(r: ProductRow): Product {
     moderationStatus: r.moderation_status,
     rating: Number(r.rating),
     reviewCount: Number(r.review_count),
+    viewCount: Number(r.view_count ?? 0),
+    clickCount: Number(r.click_count ?? 0),
+    lastEngagedAt: r.last_engaged_at || undefined,
+    createdAt: r.created_at || undefined,
     imageUrl: r.image_url || undefined,
     visualVariant: r.visual_variant,
     accentHex: r.accent_hex,
@@ -213,8 +227,8 @@ function toProductModel(r: ProductRow): Product {
   };
 }
 
-function toProductRow(p: Product): ProductRow {
-  return {
+function toProductRow(p: Product, includeEngagementCols = true): ProductRow {
+  const base: ProductRow = {
     id: p.id,
     seller_id: p.sellerId,
     seller_slug: p.sellerSlug,
@@ -236,6 +250,15 @@ function toProductRow(p: Product): ProductRow {
     description: p.description,
     specs: p.specs,
   };
+  if (p.createdAt) {
+    base.created_at = p.createdAt;
+  }
+  if (includeEngagementCols) {
+    base.view_count = p.viewCount ?? 0;
+    base.click_count = p.clickCount ?? 0;
+    base.last_engaged_at = p.lastEngagedAt || null;
+  }
+  return base;
 }
 
 function toOrderModel(r: OrderRow): Order {
@@ -349,14 +372,36 @@ async function seedSupabaseIfEmpty(client: SupabaseClient, usingServiceRole: boo
     handleWriteError('users', userRes.error);
   }
 
-  const tenantRes = await client
+  let tenantRes = await client
     .from('seller_tenants')
-    .upsert(seed.tenants.map(toTenantRow), { onConflict: 'id', ignoreDuplicates: true });
+    .upsert(seed.tenants.map((t) => toTenantRow(t, true)), {
+      onConflict: 'id',
+      ignoreDuplicates: true,
+    });
+  if (tenantRes.error && tenantRes.error.code === 'PGRST204') {
+    tenantRes = await client
+      .from('seller_tenants')
+      .upsert(seed.tenants.map((t) => toTenantRow(t, false)), {
+        onConflict: 'id',
+        ignoreDuplicates: true,
+      });
+  }
   handleWriteError('seller_tenants', tenantRes.error);
 
-  const prodRes = await client
+  let prodRes = await client
     .from('products')
-    .upsert(seed.products.map(toProductRow), { onConflict: 'id', ignoreDuplicates: true });
+    .upsert(seed.products.map((p) => toProductRow(p, true)), {
+      onConflict: 'id',
+      ignoreDuplicates: true,
+    });
+  if (prodRes.error && prodRes.error.code === 'PGRST204') {
+    prodRes = await client
+      .from('products')
+      .upsert(seed.products.map((p) => toProductRow(p, false)), {
+        onConflict: 'id',
+        ignoreDuplicates: true,
+      });
+  }
   handleWriteError('products', prodRes.error);
 
   if (seed.orders.length > 0) {
@@ -479,9 +524,14 @@ async function syncDiffsToSupabase(
   const beforeTenants = new Map(before.tenants.map((t) => [t.id, JSON.stringify(t)]));
   const changedTenants = after.tenants.filter((t) => beforeTenants.get(t.id) !== JSON.stringify(t));
   if (changedTenants.length > 0) {
-    const res = await client
+    let res = await client
       .from('seller_tenants')
-      .upsert(changedTenants.map(toTenantRow), { onConflict: 'id' });
+      .upsert(changedTenants.map((t) => toTenantRow(t, true)), { onConflict: 'id' });
+    if (res.error && res.error.code === 'PGRST204') {
+      res = await client
+        .from('seller_tenants')
+        .upsert(changedTenants.map((t) => toTenantRow(t, false)), { onConflict: 'id' });
+    }
     if (res.error) throw new Error(`Failed saving seller_tenants: ${res.error.message}`);
   }
 
@@ -489,9 +539,14 @@ async function syncDiffsToSupabase(
   const beforeProducts = new Map(before.products.map((p) => [p.id, JSON.stringify(p)]));
   const changedProducts = after.products.filter((p) => beforeProducts.get(p.id) !== JSON.stringify(p));
   if (changedProducts.length > 0) {
-    const res = await client
+    let res = await client
       .from('products')
-      .upsert(changedProducts.map(toProductRow), { onConflict: 'id' });
+      .upsert(changedProducts.map((p) => toProductRow(p, true)), { onConflict: 'id' });
+    if (res.error && res.error.code === 'PGRST204') {
+      res = await client
+        .from('products')
+        .upsert(changedProducts.map((p) => toProductRow(p, false)), { onConflict: 'id' });
+    }
     if (res.error) throw new Error(`Failed saving products: ${res.error.message}`);
   }
   const afterProductIds = new Set(after.products.map((p) => p.id));
@@ -548,6 +603,7 @@ function loadFallbackDb(): KinaMallDatabase {
               category: nextCategory,
               location: t.location || 'Port Moresby, NCD',
               status: t.status || 'active',
+              verified: Boolean(t.verified ?? false),
             };
           })
         : seed.tenants;

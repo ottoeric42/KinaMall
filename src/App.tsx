@@ -18,6 +18,7 @@ import {
 } from './lib/supabase.ts';
 import type {
   CartItem,
+  DiscoverySortMode,
   MarketplaceCategory,
   Order,
   PlatformConfig,
@@ -52,6 +53,7 @@ export default function App() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<MarketplaceCategory | 'All'>('All');
+  const [searchSort, setSearchSort] = useState<DiscoverySortMode>('featured');
 
   // Session Bearer token and authenticated user stay strictly in React memory
   const [authToken, setAuthToken] = useState<string | null>(null);
@@ -324,7 +326,30 @@ export default function App() {
     return `No registered storefront found for "${cleaned}".`;
   };
 
+  const handleTrackEngagement = useCallback((productId: string, type: 'view' | 'click') => {
+    const nowIso = new Date().toISOString();
+    setProducts((prev) =>
+      prev.map((p) => {
+        if (p.id !== productId) return p;
+        return {
+          ...p,
+          viewCount: type === 'view' ? (p.viewCount ?? 0) + 1 : p.viewCount ?? 0,
+          clickCount: type === 'click' ? (p.clickCount ?? 0) + 1 : p.clickCount ?? 0,
+          lastEngagedAt: nowIso,
+        };
+      })
+    );
+    fetch(`/api/products/${encodeURIComponent(productId)}/engagement`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type }),
+    }).catch(() => {
+      // Non-blocking background metric update
+    });
+  }, []);
+
   const handleAddToCart = (product: Product) => {
+    handleTrackEngagement(product.id, 'click');
     setCart((prev) => {
       const existing = prev.find((i) => i.productId === product.id);
       if (existing) {
@@ -447,11 +472,19 @@ export default function App() {
   };
 
   const handleOrderPlaced = (order: Order) => {
+    const nowIso = new Date().toISOString();
     setOrders((prev) => [order, ...prev]);
     setProducts((prev) =>
       prev.map((p) => {
         const bought = order.items.find((i) => i.productId === p.id);
-        return bought ? { ...p, stock: Math.max(0, p.stock - bought.quantity) } : p;
+        return bought
+          ? {
+              ...p,
+              stock: Math.max(0, p.stock - bought.quantity),
+              clickCount: (p.clickCount ?? 0) + 1,
+              lastEngagedAt: nowIso,
+            }
+          : p;
       })
     );
   };
@@ -563,17 +596,21 @@ export default function App() {
                 mode={activeTab}
                 tenants={tenants}
                 products={products}
+                orders={orders}
                 searchQuery={searchQuery}
                 selectedCategory={selectedCategory}
+                sortBy={searchSort}
                 savedProductIds={currentUser?.savedProductIds || []}
                 onSelectCategory={setSelectedCategory}
                 onSearchChange={setSearchQuery}
+                onSortChange={setSearchSort}
                 onNavigateTab={navigateToMarketplaceTab}
                 onVisitStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
                 onOpenStudio={navigateToBuilder}
                 onOpenOnboarding={() => setOnboardingOpen(true)}
                 onAddToCart={handleAddToCart}
                 onToggleSaveProduct={handleToggleSaveProduct}
+                onTrackEngagement={handleTrackEngagement}
                 onResolveHost={handleResolveHost}
               />
             )}
