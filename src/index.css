@@ -31,11 +31,44 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+@keyframes kinamall-payment-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.payment-marquee-track {
+  animation: kinamall-payment-marquee 32s linear infinite;
+  will-change: transform;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .payment-marquee-viewport:hover .payment-marquee-track {
+    animation-play-state: paused;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .payment-marquee-viewport {
+    overflow-x: auto;
+  }
+
+  .payment-marquee-track {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .payment-marquee-duplicate {
+    display: none;
   }
 }

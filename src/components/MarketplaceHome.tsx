@@ -54,6 +54,8 @@ import type {
   SellerTenant,
 } from '../types/storefront.ts';
 import { DiscoverStoreCard } from './DiscoverStoreCard.tsx';
+import { HowBuyingWorksSection } from './HowBuyingWorksSection.tsx';
+import { PaymentDeliveryStrip } from './PaymentDeliveryStrip.tsx';
 import { ProductVisual } from './ProductVisual.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import type { MarketplaceSectionTab } from './MarketplaceHeader.tsx';
@@ -624,6 +626,12 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
               )}
             </div>
           </section>
+
+          {/* How Buying on KinaMall Works */}
+          <HowBuyingWorksSection />
+
+          {/* Payment & Delivery Options Strip */}
+          <PaymentDeliveryStrip />
         </>
       )}
 
