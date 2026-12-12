@@ -54,8 +54,6 @@ const VALID_SORTS = new Set<DiscoverySortMode>([
   'trending',
   'newest',
   'bestsellers',
-  'price-asc',
-  'price-desc',
 ]);
 
 interface ParsedLocationRoute {
@@ -64,6 +62,7 @@ interface ParsedLocationRoute {
   sellerSlug?: string;
   searchQuery?: string;
   category?: MarketplaceCategory | 'All';
+  location?: string;
   sort?: DiscoverySortMode;
   storefrontSlug?: string;
   storefrontPageSlug?: string | null;
@@ -117,10 +116,12 @@ function parseLocationRoute(pathname: string, search: string): ParsedLocationRou
   if (head === 'search' || head === 'products') {
     const rawSort = params.get('sort') as DiscoverySortMode | null;
     const rawCategory = params.get('category');
+    const rawLocation = params.get('location');
     return {
       tab: 'search',
       searchQuery: params.get('q') ?? '',
       category: rawCategory ? (rawCategory as MarketplaceCategory | 'All') : 'All',
+      location: rawLocation ? rawLocation.trim() : 'All',
       sort: rawSort && VALID_SORTS.has(rawSort) ? rawSort : 'featured',
     };
   }
@@ -175,9 +176,10 @@ function buildMarketplacePath(options: {
   sellerSlug?: string;
   searchQuery?: string;
   category?: MarketplaceCategory | 'All';
+  location?: string;
   sort?: DiscoverySortMode;
 }): string {
-  const { tab, authMode, isSignedIn, sellerSlug, searchQuery, category, sort } = options;
+  const { tab, authMode, isSignedIn, sellerSlug, searchQuery, category, location, sort } = options;
   switch (tab) {
     case 'home':
       return '/';
@@ -187,6 +189,7 @@ function buildMarketplacePath(options: {
       const qs = new URLSearchParams();
       if (searchQuery && searchQuery.trim()) qs.set('q', searchQuery.trim());
       if (category && category !== 'All') qs.set('category', category);
+      if (location && location !== 'All') qs.set('location', location);
       if (sort && sort !== 'featured') qs.set('sort', sort);
       const query = qs.toString();
       return query ? `/search?${query}` : '/search';
@@ -240,6 +243,9 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState(initialRoute.searchQuery ?? '');
   const [selectedCategory, setSelectedCategory] = useState<MarketplaceCategory | 'All'>(
     initialRoute.category ?? 'All'
+  );
+  const [selectedLocation, setSelectedLocation] = useState<string>(
+    initialRoute.location ?? 'All'
   );
   const [searchSort, setSearchSort] = useState<DiscoverySortMode>(initialRoute.sort ?? 'featured');
 
@@ -341,6 +347,7 @@ export default function App() {
         if (parsedRoute.tab === 'search') {
           setSearchQuery(parsedRoute.searchQuery ?? '');
           setSelectedCategory(parsedRoute.category ?? 'All');
+          setSelectedLocation(parsedRoute.location ?? 'All');
           setSearchSort(parsedRoute.sort ?? 'featured');
         }
         if (loadedTenants.length > 0) {
@@ -390,6 +397,7 @@ export default function App() {
       if (parsed.tab === 'search') {
         setSearchQuery(parsed.searchQuery ?? '');
         setSelectedCategory(parsed.category ?? 'All');
+        setSelectedLocation(parsed.location ?? 'All');
         setSearchSort(parsed.sort ?? 'featured');
       }
     };
@@ -568,6 +576,7 @@ export default function App() {
         (tab === 'seller' || tab === 'builder' ? selectedSellerSlug : undefined),
       searchQuery: overrides?.searchQuery ?? searchQuery,
       category: overrides?.category ?? selectedCategory,
+      location: selectedLocation,
       sort: overrides?.sort ?? searchSort,
     });
     syncBrowserHistory(nextPath);
@@ -597,10 +606,11 @@ export default function App() {
       tab: 'search',
       searchQuery,
       category: selectedCategory,
+      location: selectedLocation,
       sort: searchSort,
     });
     syncBrowserHistory(nextPath, true);
-  }, [viewContext, activeTab, searchQuery, selectedCategory, searchSort]);
+  }, [viewContext, activeTab, searchQuery, selectedCategory, selectedLocation, searchSort]);
 
   // Sync URL when switching seller store inside Seller Hub or Store Builder
   useEffect(() => {
@@ -904,9 +914,11 @@ export default function App() {
                 orders={orders}
                 searchQuery={searchQuery}
                 selectedCategory={selectedCategory}
+                selectedLocation={selectedLocation}
                 sortBy={searchSort}
                 savedProductIds={currentUser?.savedProductIds || []}
                 onSelectCategory={setSelectedCategory}
+                onSelectLocation={setSelectedLocation}
                 onSearchChange={setSearchQuery}
                 onSortChange={setSearchSort}
                 onNavigateTab={navigateToMarketplaceTab}

@@ -76,6 +76,49 @@ export function normalizeMarketplaceCategory(
   return fallback;
 }
 
+export const PNG_MAIN_LOCATIONS: readonly string[] = [
+  'Port Moresby',
+  'Lae',
+  'Mount Hagen',
+  'Goroka',
+  'Kokopo',
+  'Rabaul',
+  'Madang',
+  'Wewak',
+  'Kimbe',
+  'Kavieng',
+  'Alotau',
+  'Kundiawa',
+  'Mendi',
+  'Wabag',
+  'Tari',
+  'Buka',
+  'Arawa',
+  'Popondetta',
+  'Vanimo',
+  'Kerema',
+  'Daru',
+  'Lorengau',
+  'Bulolo',
+  'Kainantu',
+  'Tabubil',
+  'Kiunga',
+] as const;
+
+export function matchesSellerLocation(
+  sellerLocation: string | undefined | null,
+  selectedLocation: string
+): boolean {
+  if (!selectedLocation || selectedLocation === 'All') return true;
+  if (!sellerLocation || !sellerLocation.trim()) return false;
+  const normalize = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/\bmt\.?\s+hagen\b/g, 'mount hagen')
+      .trim();
+  return normalize(sellerLocation).includes(normalize(selectedLocation));
+}
+
 export function formatKina(amount: number): string {
   return `K ${amount.toLocaleString('en-US', {
     minimumFractionDigits: 2,

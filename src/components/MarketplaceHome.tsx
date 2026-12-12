@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Anchor,
   Armchair,
@@ -9,6 +9,7 @@ import {
   Briefcase,
   Building2,
   Car,
+  Check,
   ChevronDown,
   ChevronUp,
   Dumbbell,
@@ -19,6 +20,7 @@ import {
   HardHat,
   HeartPulse,
   Home,
+  LayoutGrid,
   MapPin,
   Music,
   Paintbrush,
@@ -39,7 +41,14 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { formatKina, MARKETPLACE_CATEGORIES, PLAN_ENTITLEMENTS, THEME_PRESETS } from '../config/themes.ts';
+import {
+  formatKina,
+  MARKETPLACE_CATEGORIES,
+  matchesSellerLocation,
+  PLAN_ENTITLEMENTS,
+  PNG_MAIN_LOCATIONS,
+  THEME_PRESETS,
+} from '../config/themes.ts';
 import {
   buildDiscoverySections,
   computeProductSalesMap,
@@ -67,9 +76,11 @@ interface MarketplaceHomeProps {
   orders: Order[];
   searchQuery: string;
   selectedCategory: MarketplaceCategory | 'All';
+  selectedLocation: string;
   sortBy: DiscoverySortMode;
   savedProductIds: string[];
   onSelectCategory: (cat: MarketplaceCategory | 'All') => void;
+  onSelectLocation: (location: string) => void;
   onSearchChange: (q: string) => void;
   onSortChange: (sort: DiscoverySortMode) => void;
   onNavigateTab: (tab: MarketplaceSectionTab) => void;
@@ -117,9 +128,11 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
   orders,
   searchQuery,
   selectedCategory,
+  selectedLocation,
   sortBy,
   savedProductIds,
   onSelectCategory,
+  onSelectLocation,
   onSearchChange,
   onSortChange,
   onNavigateTab,
@@ -131,17 +144,68 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
   onTrackEngagement,
   onResolveHost,
 }) => {
-  const [selectedSellerFilter, setSelectedSellerFilter] = useState<string>('All');
   const [showAllHomeCategories, setShowAllHomeCategories] = useState(false);
+  const [showAllSearchCategories, setShowAllSearchCategories] = useState(false);
+  const [locationMenuOpen, setLocationMenuOpen] = useState(false);
+  const [locationSearch, setLocationSearch] = useState('');
+  const locationDropdownRef = useRef<HTMLDivElement | null>(null);
+  const locationSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedSellerProfile, setSelectedSellerProfile] = useState<SellerTenant | null>(null);
   const [hostInput, setHostInput] = useState('kora-atelier.kinamall.com');
   const [resolveFeedback, setResolveFeedback] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!locationMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        locationDropdownRef.current &&
+        !locationDropdownRef.current.contains(event.target as Node)
+      ) {
+        setLocationMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setLocationMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    const focusTimer = window.setTimeout(() => {
+      locationSearchInputRef.current?.focus();
+    }, 0);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.clearTimeout(focusTimer);
+    };
+  }, [locationMenuOpen]);
+
   const displayedHomeCategories = useMemo(
     () => (showAllHomeCategories ? MARKETPLACE_CATEGORIES : MARKETPLACE_CATEGORIES.slice(0, 8)),
     [showAllHomeCategories]
   );
+
+  const searchBarCategories = useMemo(() => {
+    const initial = MARKETPLACE_CATEGORIES.slice(0, 8);
+    if (
+      selectedCategory !== 'All' &&
+      !initial.some((cat) => cat.id === selectedCategory)
+    ) {
+      const activeMeta = MARKETPLACE_CATEGORIES.find((cat) => cat.id === selectedCategory);
+      if (activeMeta) {
+        return [activeMeta, ...initial.slice(0, 7)];
+      }
+    }
+    return initial;
+  }, [selectedCategory]);
+
+  const filteredLocations = useMemo(() => {
+    const q = locationSearch.trim().toLowerCase();
+    if (!q) return PNG_MAIN_LOCATIONS;
+    return PNG_MAIN_LOCATIONS.filter((loc) => loc.toLowerCase().includes(q));
+  }, [locationSearch]);
 
   const activeTenants = useMemo(
     () => tenants.filter((t) => t.status === 'active'),
@@ -149,6 +213,11 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
   );
 
   const activeTenantIds = useMemo(() => getActiveTenantIdSet(tenants), [tenants]);
+
+  const tenantLocationMap = useMemo(
+    () => new Map(tenants.map((t) => [t.id, t.location])),
+    [tenants]
+  );
 
   const salesMap = useMemo(() => computeProductSalesMap(orders), [orders]);
 
@@ -170,8 +239,10 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
       if (!activeTenantIds.has(p.sellerId)) return false;
       if (p.stock <= 0) return false;
       const catMatch = selectedCategory === 'All' || p.marketplaceCategory === selectedCategory;
-      const sellerMatch =
-        selectedSellerFilter === 'All' || p.sellerSlug === selectedSellerFilter;
+      const locationMatch = matchesSellerLocation(
+        tenantLocationMap.get(p.sellerId),
+        selectedLocation
+      );
       const qMatch =
         !q ||
         p.title.toLowerCase().includes(q) ||
@@ -179,11 +250,20 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
         p.marketplaceCategory.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
         p.description.toLowerCase().includes(q);
-      return catMatch && sellerMatch && qMatch;
+      return catMatch && locationMatch && qMatch;
     });
 
     return sortProductsByMode(list, sortBy, salesMap);
-  }, [products, activeTenantIds, selectedCategory, selectedSellerFilter, searchQuery, sortBy, salesMap]);
+  }, [
+    products,
+    activeTenantIds,
+    tenantLocationMap,
+    selectedCategory,
+    selectedLocation,
+    searchQuery,
+    sortBy,
+    salesMap,
+  ]);
 
   const openProductDetail = (product: Product) => {
     onTrackEngagement(product.id, 'view');
@@ -639,28 +719,144 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
       {/* VIEW 2: PRODUCT DISCOVERY, CATEGORIES & SEARCH RESULTS              */}
       {/* =================================================================== */}
       {mode === 'search' && (
-        <section className="mx-auto max-w-7xl px-4 py-6 md:px-6 md:py-8">
-          <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 md:flex-row md:items-end">
+        <section className="mx-auto max-w-7xl px-4 py-5 md:px-6 md:py-6">
+          {/* Compact Discovery Header */}
+          <div className="flex flex-col justify-between gap-2 border-b border-slate-200 pb-4 sm:flex-row sm:items-end">
             <div>
-              <p className="text-xs font-semibold text-[#B91C2B]">Marketplace Discovery</p>
               <h1
-                className="mt-1 text-2xl font-bold tracking-tight text-slate-900"
+                className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[26px]"
                 style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
               >
-                {selectedCategory === 'All' ? 'All Products' : selectedCategory}
+                {selectedCategory === 'All' ? 'Find Products' : selectedCategory}
                 {searchQuery.trim() ? ` matching "${searchQuery.trim()}"` : ''}
               </h1>
-              <p className="mt-1 text-xs text-slate-500">
-                {filteredProducts.length} verified listings across KinaMall PNG
+              <p className="mt-1 text-xs text-slate-600 sm:text-sm">
+                Discover products from businesses across Papua New Guinea.
               </p>
             </div>
+            <p className="text-xs font-medium text-slate-500 whitespace-nowrap shrink-0">
+              {filteredProducts.length}{' '}
+              {filteredProducts.length === 1 ? 'verified listing' : 'verified listings'}
+            </p>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+          {/* Compact Single-Row Category Navigation + View All Categories */}
+          <div className="mt-3.5 flex items-center gap-2">
+            <div className="flex flex-1 items-center gap-1.5 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => onSelectCategory('All')}
+                className={`inline-flex h-8 items-center rounded-lg px-3 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  selectedCategory === 'All'
+                    ? 'bg-[#B91C2B] text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                All Categories
+              </button>
+              {searchBarCategories.map((cat) => {
+                const Icon = CATEGORY_ICON_MAP[cat.id];
+                const isActive = selectedCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => onSelectCategory(cat.id)}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      isActive
+                        ? 'bg-[#B91C2B] text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{cat.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowAllSearchCategories((prev) => !prev)}
+              aria-expanded={showAllSearchCategories}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                showAllSearchCategories
+                  ? 'border-[#B91C2B] bg-rose-50 text-[#B91C2B]'
+                  : 'border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50'
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>View All Categories</span>
+            </button>
+          </div>
+
+          {/* Expandable All-25 Categories Panel */}
+          {showAllSearchCategories && (
+            <div className="mt-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-800">
+                  All {MARKETPLACE_CATEGORIES.length} Marketplace Categories
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowAllSearchCategories(false)}
+                  aria-label="Close categories panel"
+                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Close</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectCategory('All');
+                    setShowAllSearchCategories(false);
+                  }}
+                  className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors cursor-pointer ${
+                    selectedCategory === 'All'
+                      ? 'border-[#B91C2B] bg-[#B91C2B] text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">All Categories</span>
+                </button>
+                {MARKETPLACE_CATEGORIES.map((cat) => {
+                  const Icon = CATEGORY_ICON_MAP[cat.id];
+                  const isActive = selectedCategory === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectCategory(cat.id);
+                        setShowAllSearchCategories(false);
+                      }}
+                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors cursor-pointer ${
+                        isActive
+                          ? 'border-[#B91C2B] bg-[#B91C2B] text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{cat.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Filter Horizontal Row: All Categories | All Locations | Sort */}
+          <div ref={locationDropdownRef} className="relative mt-3">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
               <select
                 aria-label="Filter by category"
                 value={selectedCategory}
                 onChange={(e) => onSelectCategory(e.target.value as MarketplaceCategory | 'All')}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
+                className="h-9 shrink-0 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800 focus:border-[#B91C2B] focus:outline-none"
               >
                 <option value="All">All Categories</option>
                 {MARKETPLACE_CATEGORIES.map((c) => (
@@ -670,67 +866,150 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
                 ))}
               </select>
 
-              <select
-                aria-label="Filter by seller store"
-                value={selectedSellerFilter}
-                onChange={(e) => setSelectedSellerFilter(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
+              <div
+                className={`inline-flex h-9 shrink-0 items-center rounded-lg border bg-white text-xs font-medium transition-colors ${
+                  selectedLocation !== 'All'
+                    ? 'border-[#B91C2B] bg-rose-50/40 text-[#B91C2B]'
+                    : 'border-slate-300 text-slate-800 hover:border-slate-400'
+                }`}
               >
-                <option value="All">All Sellers</option>
-                {activeTenants.map((t) => (
-                  <option key={t.id} value={t.slug}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+                <button
+                  type="button"
+                  aria-label="Filter by PNG location"
+                  aria-expanded={locationMenuOpen}
+                  aria-haspopup="listbox"
+                  onClick={() => setLocationMenuOpen((prev) => !prev)}
+                  className="inline-flex h-full items-center gap-1.5 px-3 whitespace-nowrap cursor-pointer"
+                >
+                  <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{selectedLocation === 'All' ? 'All Locations' : selectedLocation}</span>
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                </button>
+                {selectedLocation !== 'All' && (
+                  <button
+                    type="button"
+                    aria-label="Clear location filter"
+                    onClick={() => {
+                      onSelectLocation('All');
+                      setLocationSearch('');
+                    }}
+                    className="mr-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-[#B91C2B] hover:bg-rose-100 cursor-pointer"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
 
               <select
                 aria-label="Sort products"
-                value={sortBy}
+                value={
+                  sortBy === 'trending' || sortBy === 'newest' || sortBy === 'bestsellers'
+                    ? sortBy
+                    : 'featured'
+                }
                 onChange={(e) => onSortChange(e.target.value as DiscoverySortMode)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
+                className="h-9 shrink-0 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800 focus:border-[#B91C2B] focus:outline-none"
               >
                 <option value="featured">Sort: Featured</option>
                 <option value="trending">Sort: Trending Now</option>
                 <option value="newest">Sort: New Arrivals</option>
                 <option value="bestsellers">Sort: Best Sellers</option>
-                <option value="price-asc">Price: Low to High</option>
-                <option value="price-desc">Price: High to Low</option>
               </select>
             </div>
-          </div>
 
-          {/* 25-Category Filter Bar */}
-          <div className="mt-4 flex items-center gap-1.5 overflow-x-auto pb-1.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
-            <button
-              type="button"
-              onClick={() => onSelectCategory('All')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                selectedCategory === 'All'
-                  ? 'bg-[#B91C2B] text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              All Categories
-            </button>
-            {MARKETPLACE_CATEGORIES.map((cat) => {
-              const Icon = CATEGORY_ICON_MAP[cat.id];
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => onSelectCategory(cat.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                    selectedCategory === cat.id
-                      ? 'bg-[#B91C2B] text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
+            {locationMenuOpen && (
+              <div
+                role="dialog"
+                aria-label="Select PNG location"
+                className="absolute left-0 top-full z-40 mt-1.5 w-full max-w-[300px] rounded-xl border border-slate-200 bg-white p-2 shadow-lg sm:left-36"
+              >
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    ref={locationSearchInputRef}
+                    type="text"
+                    value={locationSearch}
+                    onChange={(e) => setLocationSearch(e.target.value)}
+                    placeholder="Search PNG town or city..."
+                    aria-label="Search PNG location"
+                    className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#B91C2B] focus:bg-white focus:outline-none"
+                  />
+                  {locationSearch && (
+                    <button
+                      type="button"
+                      aria-label="Clear location search"
+                      onClick={() => setLocationSearch('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+
+                <div
+                  role="listbox"
+                  aria-label="Papua New Guinea locations"
+                  className="mt-1.5 max-h-60 overflow-y-auto divide-y divide-slate-100"
                 >
-                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{cat.label}</span>
-                </button>
-              );
-            })}
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={selectedLocation === 'All'}
+                    onClick={() => {
+                      onSelectLocation('All');
+                      setLocationSearch('');
+                      setLocationMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs font-medium cursor-pointer ${
+                      selectedLocation === 'All'
+                        ? 'bg-rose-50 text-[#B91C2B]'
+                        : 'text-slate-800 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span>All Locations</span>
+                    {selectedLocation === 'All' && (
+                      <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+
+                  {filteredLocations.length === 0 ? (
+                    <p className="px-2.5 py-3 text-center text-xs text-slate-500">
+                      No PNG towns match &ldquo;{locationSearch.trim()}&rdquo;.
+                    </p>
+                  ) : (
+                    filteredLocations.map((loc) => {
+                      const isSelected = selectedLocation === loc;
+                      return (
+                        <button
+                          key={loc}
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          onClick={() => {
+                            onSelectLocation(loc);
+                            setLocationSearch('');
+                            setLocationMenuOpen(false);
+                          }}
+                          className={`flex w-full items-center justify-between px-2.5 py-2 text-left text-xs cursor-pointer ${
+                            isSelected
+                              ? 'bg-rose-50 font-semibold text-[#B91C2B]'
+                              : 'font-normal text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span>{loc}</span>
+                          {isSelected && (
+                            <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {filteredProducts.length === 0 ? (
@@ -738,14 +1017,14 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
               <Search className="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
               <p className="mt-3 text-sm font-semibold text-slate-900">No matching products found</p>
               <p className="mt-1 text-xs text-slate-500">
-                Try clearing your category filter or search query.
+                Try clearing your category, location, or search filter.
               </p>
               <button
                 type="button"
                 onClick={() => {
                   onSelectCategory('All');
+                  onSelectLocation('All');
                   onSearchChange('');
-                  setSelectedSellerFilter('All');
                 }}
                 className="mt-4 rounded-lg bg-[#B91C2B] px-4 py-2 text-xs font-medium text-white cursor-pointer"
               >
@@ -753,7 +1032,7 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
               </button>
             </div>
           ) : (
-            <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-5 lg:grid-cols-4">
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-5 lg:grid-cols-4">
               {filteredProducts.map(renderProductCard)}
             </div>
           )}
