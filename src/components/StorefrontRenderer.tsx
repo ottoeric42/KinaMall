@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Clock,
@@ -30,6 +30,8 @@ interface StorefrontRendererProps {
   onOpenCart: () => void;
   onBackToMarketplace?: () => void;
   onOpenStudio?: () => void;
+  activePageSlug?: string | null;
+  onSelectPage?: (pageSlug: string | null) => void;
   isPreviewMode?: boolean;
   previewDevice?: 'desktop' | 'mobile';
 }
@@ -53,14 +55,29 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
   onOpenCart,
   onBackToMarketplace,
   onOpenStudio,
+  activePageSlug,
+  onSelectPage,
   isPreviewMode = false,
   previewDevice = 'desktop',
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
-  const [activePage, setActivePage] = useState<ContentPage | null>(null);
+  const [activePage, setActivePage] = useState<ContentPage | null>(() => {
+    if (!activePageSlug) return null;
+    return config.contentPages.find((p) => p.slug === activePageSlug && p.visible) || null;
+  });
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+
+  useEffect(() => {
+    if (activePageSlug === undefined) return;
+    if (!activePageSlug) {
+      setActivePage(null);
+      return;
+    }
+    const found = config.contentPages.find((p) => p.slug === activePageSlug && p.visible) || null;
+    setActivePage(found);
+  }, [activePageSlug, config.contentPages]);
 
   const fontPair = FONT_PAIR_OPTIONS[config.fontPair] || FONT_PAIR_OPTIONS['jakarta-dm'];
   const preset = THEME_PRESETS[config.themeId] || THEME_PRESETS['standard-kinamall'];
@@ -97,10 +114,16 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
       const found = config.contentPages.find((p) => p.slug === pageSlug && p.visible);
       if (found) {
         setActivePage(found);
+        if (!isPreviewMode && onSelectPage) {
+          onSelectPage(found.slug);
+        }
       }
       return;
     }
     setActivePage(null);
+    if (!isPreviewMode && onSelectPage) {
+      onSelectPage(null);
+    }
     if (!isPreviewMode && target.startsWith('#')) {
       const el = document.querySelector(target);
       el?.scrollIntoView({ behavior: 'smooth' });
@@ -745,7 +768,12 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
         <main className="mx-auto max-w-4xl px-6 py-12">
           <button
             type="button"
-            onClick={() => setActivePage(null)}
+            onClick={() => {
+              setActivePage(null);
+              if (!isPreviewMode && onSelectPage) {
+                onSelectPage(null);
+              }
+            }}
             className="text-xs font-medium hover:underline cursor-pointer"
             style={{ color: config.colors.accent }}
           >

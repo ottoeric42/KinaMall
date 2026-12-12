@@ -39,11 +39,197 @@ const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   featuredHeadline: 'E-commerce for All',
 };
 
+const VALID_TABS = new Set<MarketplaceSectionTab>([
+  'home',
+  'search',
+  'stores',
+  'account',
+  'seller',
+  'builder',
+  'admin',
+]);
+
+const VALID_SORTS = new Set<DiscoverySortMode>([
+  'featured',
+  'trending',
+  'newest',
+  'bestsellers',
+  'price-asc',
+  'price-desc',
+]);
+
+interface ParsedLocationRoute {
+  tab: MarketplaceSectionTab;
+  authMode?: 'login' | 'register';
+  sellerSlug?: string;
+  searchQuery?: string;
+  category?: MarketplaceCategory | 'All';
+  sort?: DiscoverySortMode;
+  storefrontSlug?: string;
+  storefrontPageSlug?: string | null;
+}
+
+function parseLocationRoute(pathname: string, search: string): ParsedLocationRoute {
+  const cleanPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  const params = new URLSearchParams(search);
+  const storeParam = params.get('store')?.trim().toLowerCase();
+  const pageParam = params.get('page')?.trim() || null;
+
+  const storePageMatch = cleanPath.match(/^\/s\/([a-z0-9-]+)\/page\/([^/]+)$/i);
+  if (storePageMatch) {
+    return {
+      tab: 'home',
+      storefrontSlug: storePageMatch[1].toLowerCase(),
+      storefrontPageSlug: decodeURIComponent(storePageMatch[2]),
+    };
+  }
+
+  const storeMatch = cleanPath.match(/^\/s\/([a-z0-9-]+)$/i);
+  if (storeMatch) {
+    return {
+      tab: 'home',
+      storefrontSlug: storeMatch[1].toLowerCase(),
+      storefrontPageSlug: pageParam,
+    };
+  }
+
+  const hostPageMatch = cleanPath.match(/^\/page\/([^/]+)$/i);
+  if (hostPageMatch) {
+    return {
+      tab: 'home',
+      storefrontSlug: storeParam || undefined,
+      storefrontPageSlug: decodeURIComponent(hostPageMatch[1]),
+    };
+  }
+
+  if (storeParam) {
+    return {
+      tab: 'home',
+      storefrontSlug: storeParam,
+      storefrontPageSlug: pageParam,
+    };
+  }
+
+  const segments = cleanPath.split('/').filter(Boolean);
+  const head = (segments[0] || '').toLowerCase();
+  const sub = segments[1] ? decodeURIComponent(segments[1]).toLowerCase() : undefined;
+
+  if (head === 'search' || head === 'products') {
+    const rawSort = params.get('sort') as DiscoverySortMode | null;
+    const rawCategory = params.get('category');
+    return {
+      tab: 'search',
+      searchQuery: params.get('q') ?? '',
+      category: rawCategory ? (rawCategory as MarketplaceCategory | 'All') : 'All',
+      sort: rawSort && VALID_SORTS.has(rawSort) ? rawSort : 'featured',
+    };
+  }
+
+  if (head === 'stores') {
+    return { tab: 'stores' };
+  }
+
+  if (head === 'login') {
+    return { tab: 'account', authMode: 'login' };
+  }
+
+  if (head === 'register' || head === 'signup') {
+    return { tab: 'account', authMode: 'register' };
+  }
+
+  if (head === 'account') {
+    const modeParam = params.get('mode');
+    return {
+      tab: 'account',
+      authMode: modeParam === 'register' ? 'register' : 'login',
+    };
+  }
+
+  if (head === 'seller') {
+    return { tab: 'seller', sellerSlug: sub };
+  }
+
+  if (head === 'builder') {
+    return { tab: 'builder', sellerSlug: sub };
+  }
+
+  if (head === 'admin') {
+    return { tab: 'admin' };
+  }
+
+  const queryTab = params.get('tab') as MarketplaceSectionTab | null;
+  if (queryTab && VALID_TABS.has(queryTab)) {
+    return {
+      tab: queryTab,
+      sellerSlug: params.get('seller') || undefined,
+    };
+  }
+
+  return { tab: 'home' };
+}
+
+function buildMarketplacePath(options: {
+  tab: MarketplaceSectionTab;
+  authMode?: 'login' | 'register';
+  isSignedIn?: boolean;
+  sellerSlug?: string;
+  searchQuery?: string;
+  category?: MarketplaceCategory | 'All';
+  sort?: DiscoverySortMode;
+}): string {
+  const { tab, authMode, isSignedIn, sellerSlug, searchQuery, category, sort } = options;
+  switch (tab) {
+    case 'home':
+      return '/';
+    case 'stores':
+      return '/stores';
+    case 'search': {
+      const qs = new URLSearchParams();
+      if (searchQuery && searchQuery.trim()) qs.set('q', searchQuery.trim());
+      if (category && category !== 'All') qs.set('category', category);
+      if (sort && sort !== 'featured') qs.set('sort', sort);
+      const query = qs.toString();
+      return query ? `/search?${query}` : '/search';
+    }
+    case 'account':
+      if (isSignedIn) return '/account';
+      return authMode === 'register' ? '/register' : '/login';
+    case 'seller':
+      return sellerSlug ? `/seller/${encodeURIComponent(sellerSlug)}` : '/seller';
+    case 'builder':
+      return sellerSlug ? `/builder/${encodeURIComponent(sellerSlug)}` : '/builder';
+    case 'admin':
+      return '/admin';
+  }
+}
+
+function syncBrowserHistory(targetPath: string, replace = false): void {
+  const current = `${window.location.pathname}${window.location.search}`;
+  if (current === targetPath) return;
+  if (replace) {
+    window.history.replaceState({}, '', targetPath);
+  } else {
+    window.history.pushState({}, '', targetPath);
+  }
+}
+
 export default function App() {
-  const [viewContext, setViewContext] = useState<AppViewContext>('marketplace');
-  const [activeTab, setActiveTab] = useState<MarketplaceSectionTab>('home');
-  const [activeSlug, setActiveSlug] = useState<string | null>(null);
-  const [selectedSellerSlug, setSelectedSellerSlug] = useState<string>('harbor-goods');
+  const initialRoute = useMemo(
+    () => parseLocationRoute(window.location.pathname, window.location.search),
+    []
+  );
+
+  const [viewContext, setViewContext] = useState<AppViewContext>(
+    initialRoute.storefrontSlug ? 'storefront' : 'marketplace'
+  );
+  const [activeTab, setActiveTab] = useState<MarketplaceSectionTab>(initialRoute.tab);
+  const [activeSlug, setActiveSlug] = useState<string | null>(initialRoute.storefrontSlug || null);
+  const [storefrontPageSlug, setStorefrontPageSlug] = useState<string | null>(
+    initialRoute.storefrontPageSlug || null
+  );
+  const [selectedSellerSlug, setSelectedSellerSlug] = useState<string>(
+    initialRoute.sellerSlug || 'harbor-goods'
+  );
   const [resolvedVia, setResolvedVia] = useState<TenantResolutionResponse['resolvedVia']>('root');
 
   const [tenants, setTenants] = useState<SellerTenant[]>([]);
@@ -51,14 +237,18 @@ export default function App() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(DEFAULT_PLATFORM_CONFIG);
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<MarketplaceCategory | 'All'>('All');
-  const [searchSort, setSearchSort] = useState<DiscoverySortMode>('featured');
+  const [searchQuery, setSearchQuery] = useState(initialRoute.searchQuery ?? '');
+  const [selectedCategory, setSelectedCategory] = useState<MarketplaceCategory | 'All'>(
+    initialRoute.category ?? 'All'
+  );
+  const [searchSort, setSearchSort] = useState<DiscoverySortMode>(initialRoute.sort ?? 'featured');
 
   // Session Bearer token and authenticated user stay strictly in React memory
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<PublicUser | null>(null);
-  const [preferredAuthMode, setPreferredAuthMode] = useState<'login' | 'register'>('login');
+  const [preferredAuthMode, setPreferredAuthMode] = useState<'login' | 'register'>(
+    initialRoute.authMode ?? 'login'
+  );
   const [authModeRequestKey, setAuthModeRequestKey] = useState(0);
 
   const [loading, setLoading] = useState(true);
@@ -131,19 +321,38 @@ export default function App() {
 
       const resolveData = (await resolveRes.json()) as TenantResolutionResponse;
 
+      const parsedRoute = parseLocationRoute(window.location.pathname, window.location.search);
+
       if (resolveData.mode === 'storefront' && resolveData.tenant) {
         setActiveSlug(resolveData.tenant.slug);
         setSelectedSellerSlug(resolveData.tenant.slug);
+        setStorefrontPageSlug(parsedRoute.storefrontPageSlug || null);
         setResolvedVia(resolveData.resolvedVia);
         setViewContext('storefront');
       } else {
         setViewContext('marketplace');
         setActiveSlug(null);
+        setStorefrontPageSlug(null);
         setResolvedVia('root');
+        setActiveTab(parsedRoute.tab);
+        if (parsedRoute.authMode) {
+          setPreferredAuthMode(parsedRoute.authMode);
+        }
+        if (parsedRoute.tab === 'search') {
+          setSearchQuery(parsedRoute.searchQuery ?? '');
+          setSelectedCategory(parsedRoute.category ?? 'All');
+          setSearchSort(parsedRoute.sort ?? 'featured');
+        }
         if (loadedTenants.length > 0) {
-          setSelectedSellerSlug((prev) =>
-            loadedTenants.some((t) => t.slug === prev) ? prev : loadedTenants[0].slug
-          );
+          setSelectedSellerSlug((prev) => {
+            if (
+              parsedRoute.sellerSlug &&
+              loadedTenants.some((t) => t.slug === parsedRoute.sellerSlug)
+            ) {
+              return parsedRoute.sellerSlug;
+            }
+            return loadedTenants.some((t) => t.slug === prev) ? prev : loadedTenants[0].slug;
+          });
         }
       }
     } catch (err) {
@@ -156,6 +365,38 @@ export default function App() {
   useEffect(() => {
     loadEcosystemData();
   }, [loadEcosystemData]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const parsed = parseLocationRoute(window.location.pathname, window.location.search);
+      if (parsed.storefrontSlug) {
+        setActiveSlug(parsed.storefrontSlug);
+        setSelectedSellerSlug(parsed.storefrontSlug);
+        setStorefrontPageSlug(parsed.storefrontPageSlug || null);
+        setViewContext('storefront');
+        return;
+      }
+      setViewContext('marketplace');
+      setActiveSlug(null);
+      setStorefrontPageSlug(null);
+      setResolvedVia('root');
+      setActiveTab(parsed.tab);
+      if (parsed.authMode) {
+        setPreferredAuthMode(parsed.authMode);
+      }
+      if (parsed.sellerSlug) {
+        setSelectedSellerSlug(parsed.sellerSlug);
+      }
+      if (parsed.tab === 'search') {
+        setSearchQuery(parsed.searchQuery ?? '');
+        setSelectedCategory(parsed.category ?? 'All');
+        setSearchSort(parsed.sort ?? 'featured');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   // Supabase Auth session listener & persistence across page refreshes / browser reopen
   useEffect(() => {
@@ -272,47 +513,106 @@ export default function App() {
 
   const navigateToStorefront = (
     slug: string,
-    via: TenantResolutionResponse['resolvedVia'] = 'subdomain'
+    via: TenantResolutionResponse['resolvedVia'] = 'path',
+    pageSlug: string | null = null
   ) => {
     setActiveSlug(slug);
     setSelectedSellerSlug(slug);
+    setStorefrontPageSlug(pageSlug);
     setResolvedVia(via);
     setViewContext('storefront');
-    const url = new URL(window.location.href);
-    url.searchParams.set('store', slug);
-    window.history.replaceState({}, '', url.toString());
+    if (via === 'query') {
+      const qs = new URLSearchParams({ store: slug });
+      if (pageSlug) qs.set('page', pageSlug);
+      syncBrowserHistory(`/?${qs.toString()}`);
+    } else if (via === 'custom_domain' || via === 'subdomain') {
+      const isHostedOnTenantDomain =
+        window.location.hostname === `${slug}.kinamall.com` ||
+        window.location.hostname === `${slug}.localhost`;
+      if (isHostedOnTenantDomain) {
+        syncBrowserHistory(pageSlug ? `/page/${encodeURIComponent(pageSlug)}` : '/');
+      } else {
+        syncBrowserHistory(
+          pageSlug ? `/s/${slug}/page/${encodeURIComponent(pageSlug)}` : `/s/${slug}`
+        );
+      }
+    } else {
+      syncBrowserHistory(
+        pageSlug ? `/s/${slug}/page/${encodeURIComponent(pageSlug)}` : `/s/${slug}`
+      );
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const navigateToMarketplaceTab = (tab: MarketplaceSectionTab) => {
+  const navigateToMarketplaceTab = (
+    tab: MarketplaceSectionTab,
+    overrides?: {
+      authMode?: 'login' | 'register';
+      sellerSlug?: string;
+      searchQuery?: string;
+      category?: MarketplaceCategory | 'All';
+      sort?: DiscoverySortMode;
+    }
+  ) => {
     setViewContext('marketplace');
     setActiveTab(tab);
     setActiveSlug(null);
+    setStorefrontPageSlug(null);
     setResolvedVia('root');
-    const url = new URL(window.location.href);
-    if (url.searchParams.has('store') || url.searchParams.has('host')) {
-      url.searchParams.delete('store');
-      url.searchParams.delete('host');
-      window.history.replaceState({}, '', url.pathname === '/' ? '/' : '/');
-    }
+    const nextPath = buildMarketplacePath({
+      tab,
+      authMode: overrides?.authMode ?? preferredAuthMode,
+      isSignedIn: Boolean(currentUser),
+      sellerSlug:
+        overrides?.sellerSlug ??
+        (tab === 'seller' || tab === 'builder' ? selectedSellerSlug : undefined),
+      searchQuery: overrides?.searchQuery ?? searchQuery,
+      category: overrides?.category ?? selectedCategory,
+      sort: overrides?.sort ?? searchSort,
+    });
+    syncBrowserHistory(nextPath);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const navigateToAuthMode = (mode: 'login' | 'register') => {
     setPreferredAuthMode(mode);
     setAuthModeRequestKey((prev) => prev + 1);
-    navigateToMarketplaceTab('account');
+    navigateToMarketplaceTab('account', { authMode: mode });
   };
 
   const navigateToBuilder = (slug: string) => {
     setSelectedSellerSlug(slug);
-    navigateToMarketplaceTab('builder');
+    navigateToMarketplaceTab('builder', { sellerSlug: slug });
   };
 
   const navigateToSellerDashboard = (slug: string) => {
     setSelectedSellerSlug(slug);
-    navigateToMarketplaceTab('seller');
+    navigateToMarketplaceTab('seller', { sellerSlug: slug });
   };
+
+  // Sync URL query params quietly when search filters change on /search
+  useEffect(() => {
+    if (viewContext !== 'marketplace' || activeTab !== 'search') return;
+    const nextPath = buildMarketplacePath({
+      tab: 'search',
+      searchQuery,
+      category: selectedCategory,
+      sort: searchSort,
+    });
+    syncBrowserHistory(nextPath, true);
+  }, [viewContext, activeTab, searchQuery, selectedCategory, searchSort]);
+
+  // Sync URL when switching seller store inside Seller Hub or Store Builder
+  useEffect(() => {
+    if (viewContext !== 'marketplace' || (activeTab !== 'seller' && activeTab !== 'builder')) {
+      return;
+    }
+    const nextPath = buildMarketplacePath({
+      tab: activeTab,
+      sellerSlug: selectedSellerSlug,
+    });
+    syncBrowserHistory(nextPath, true);
+  }, [viewContext, activeTab, selectedSellerSlug]);
 
   const handleResolveHost = async (hostInput: string): Promise<string | null> => {
     const cleaned = hostInput.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
@@ -569,6 +869,11 @@ export default function App() {
             config={activeStoreTenant.publishedConfig}
             products={activeStoreProducts}
             cartCount={cartCount}
+            activePageSlug={storefrontPageSlug}
+            onSelectPage={(pageSlug) => {
+              setStorefrontPageSlug(pageSlug);
+              navigateToStorefront(activeStoreTenant.slug, resolvedVia, pageSlug);
+            }}
             onAddToCart={handleAddToCart}
             onOpenCart={() => setCartOpen(true)}
             onBackToMarketplace={() => navigateToMarketplaceTab('home')}
