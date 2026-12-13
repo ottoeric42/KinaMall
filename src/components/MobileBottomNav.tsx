@@ -77,6 +77,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             activeTab === 'account' ||
             activeTab === 'edit-profile' ||
             activeTab === 'seller' ||
+            activeTab === 'store-setup' ||
             activeTab === 'builder' ||
             activeTab === 'admin'
               ? 'text-[#B91C2B]'

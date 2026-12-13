@@ -36,6 +36,16 @@ export type ThemeId =
   | 'theme-groceries'
   | 'theme-general';
 
+export type StoreSetupThemeId = 'classic';
+
+export interface StoreSetupDraftMeta {
+  name?: string;
+  slug?: string;
+  category?: MarketplaceCategory;
+  location?: string;
+  description?: string;
+}
+
 export type ProductLayoutMode = 'grid-3' | 'editorial-2' | 'compact-4' | 'catalog-list';
 
 export type HomepageSectionKey =
@@ -76,6 +86,9 @@ export interface StorefrontSectionConfig {
 
 export interface StorefrontConfig {
   themeId: ThemeId;
+  setupTheme?: StoreSetupThemeId;
+  isPublished?: boolean;
+  draftSetupMeta?: StoreSetupDraftMeta;
   brandMarkText: string;
   logoImageUrl: string;
   tagline: string;
@@ -114,9 +127,15 @@ export interface CustomDomainConfig {
 export interface SellerBusinessInfo {
   email: string;
   phone: string;
+  whatsapp?: string;
+  province?: string;
+  townCity?: string;
   address: string;
   hours: string;
   fulfillmentNote: string;
+  returnsPolicy?: string;
+  shippingPolicy?: string;
+  warrantyPolicy?: string;
 }
 
 export interface SellerTenant {

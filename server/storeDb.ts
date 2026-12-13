@@ -452,7 +452,6 @@ async function loadFromSupabase(
   }
 
   const cfgRow = configRes.data as PlatformConfigRow | null;
-  const defaults = createSeedDatabase().platformConfig;
   const platformConfig: PlatformConfig = cfgRow
     ? {
         commissionRatePct: Number(cfgRow.commission_rate_pct),
@@ -460,7 +459,7 @@ async function loadFromSupabase(
         allowNewSellerRegistration: Boolean(cfgRow.allow_new_seller_registration),
         featuredHeadline: cfgRow.featured_headline,
       }
-    : defaults;
+    : createSeedDatabase().platformConfig;
 
   const rawTenants = (tenantsRes.data || []) as SellerTenantRow[];
   const rawProducts = (productsRes.data || []) as ProductRow[];

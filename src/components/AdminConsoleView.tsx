@@ -743,35 +743,32 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               className="max-w-xl space-y-4 rounded-2xl border border-slate-200 bg-white p-6"
             >
               <h2 className="text-base font-bold text-slate-900">Platform Configuration</h2>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">
-                    Platform Commission (%)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="30"
-                    step="0.5"
-                    value={commissionRate}
-                    onChange={(e) => setCommissionRate(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">
-                    Free Delivery Threshold (PGK)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={freeDeliveryThreshold}
-                    onChange={(e) => setFreeDeliveryThreshold(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">
+                  Platform Commission (%)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="30"
+                  step="0.5"
+                  value={commissionRate}
+                  onChange={(e) => setCommissionRate(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums"
+                />
               </div>
-
+              <div>
+                <label className="block text-xs font-medium text-slate-700">
+                  Free Delivery Threshold (PGK)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={freeDeliveryThreshold}
+                  onChange={(e) => setFreeDeliveryThreshold(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums"
+                />
+              </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700">Marketplace Tagline</label>
                 <input
@@ -781,13 +778,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
-
               <label className="flex items-center gap-2.5 text-xs font-medium text-slate-800 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={allowRegistration}
                   onChange={(e) => setAllowRegistration(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300"
+                  className="h-4 w-4 rounded border-slate-300 text-[#B91C2B]"
                 />
                 <span>Allow new PNG seller storefront registrations</span>
               </label>

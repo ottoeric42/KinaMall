@@ -35,6 +35,7 @@ interface SellerDashboardViewProps {
   onProductsChanged: () => void;
   onOpenStoreBuilder: (slug: string) => void;
   onOpenStorefront: (slug: string) => void;
+  onOpenStoreSetup?: (slug: string) => void;
   onOpenOnboarding: () => void;
 }
 
@@ -75,6 +76,7 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
   onProductsChanged,
   onOpenStoreBuilder,
   onOpenStorefront,
+  onOpenStoreSetup,
   onOpenOnboarding,
 }) => {
   const ownedTenants = currentUser
@@ -462,6 +464,16 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
                 </option>
               ))}
             </select>
+          )}
+          {onOpenStoreSetup && (
+            <button
+              type="button"
+              onClick={() => onOpenStoreSetup(targetTenant.slug)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+            >
+              <Store className="h-3.5 w-3.5" aria-hidden="true" />
+              Store Setup
+            </button>
           )}
           <button
             type="button"

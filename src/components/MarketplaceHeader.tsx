@@ -29,6 +29,7 @@ export type MarketplaceSectionTab =
   | 'account'
   | 'edit-profile'
   | 'seller'
+  | 'store-setup'
   | 'builder'
   | 'admin';
 
@@ -447,6 +448,7 @@ export const MarketplaceHeader: React.FC<MarketplaceHeaderProps> = ({
 
   const accountLabel = currentUser ? currentUser.fullName.split(' ')[0] : 'Log in';
   const isSetupStoreActive =
+    activeTab === 'store-setup' ||
     (currentUser?.role === 'seller' && (activeTab === 'seller' || activeTab === 'builder')) ||
     (!currentUser && activeTab === 'account' && authMode === 'register');
 

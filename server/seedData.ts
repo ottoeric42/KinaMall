@@ -244,74 +244,86 @@ export function createSeedDatabase(): KinaMallDatabase {
     updatedAt: now,
   };
 
-  // 4. Highlands Harvest — Enterprise — Agriculture & Groceries Theme (Harvest Pantry)
-  const groceryPreset = THEME_PRESETS['theme-groceries'];
+  // 4. TechNova (formerly Highlands Harvest / Verdant Market) — Electronics & Audio Tech Store
+  const techNovaPreset = THEME_PRESETS['theme-electronics'];
   const verdantBase = createStandardConfig(
-    'Highlands Harvest',
-    'Single-origin Goroka coffee, fresh organic pantry staples, and smallholder farm produce.'
+    'TechNova',
+    'Explore the latest smartwatches, headphones, and earbuds.'
   );
   const verdantConfig = {
     ...verdantBase,
-    themeId: 'theme-groceries' as const,
-    brandMarkText: 'HH',
-    colors: { ...groceryPreset.colors },
-    fontPair: groceryPreset.defaultFontPair,
-    productLayout: 'grid-3' as const,
+    themeId: 'theme-electronics' as const,
+    brandMarkText: 'TN',
+    colors: {
+      primary: '#065F46',
+      accent: '#059669',
+      background: '#0F172A',
+      surface: '#1E293B',
+      text: '#F8FAFC',
+    },
+    fontPair: 'jakarta-dm' as const,
+    productLayout: 'compact-4' as const,
     hero: {
-      headline: 'Goroka Highlands Coffee & Fresh Pantry',
-      subheadline:
-        'Direct-farm PNG Arabica beans, cold-pressed oils, and morning sourdough delivered fresh from grower cooperatives.',
-      ctaLabel: 'Shop Harvest Aisles',
-      bannerImageUrl: '/src/assets/images/png_highlands_coffee_1796658273309.jpg',
+      headline: 'Smarter Life in Your Hands',
+      subheadline: 'Explore the latest smartwatches, headphones and earbuds.',
+      ctaLabel: 'Shop Now',
+      bannerImageUrl: '/public/assets/aistudio/TechNova_E-commerce_Website_Design___Smartwatches__Headphones___Earbuds_UI_03ca01bd.jpeg',
       layout: 'split' as const,
     },
     navigation: [
-      { id: 'nav-catalog', label: 'Pantry', target: '#catalogue', visible: true },
-      { id: 'nav-categories', label: 'Aisles', target: '#categories', visible: true },
-      { id: 'nav-story', label: 'Growers', target: '#story', visible: true },
-      { id: 'nav-delivery', label: 'Delivery', target: '/page/delivery', visible: true },
+      { id: 'nav-home', label: 'Home', target: '#catalogue', visible: true },
+      { id: 'nav-shop', label: 'Shop', target: '#catalogue', visible: true },
+      { id: 'nav-categories', label: 'Categories', target: '#categories', visible: true },
+      { id: 'nav-about', label: 'About', target: '/page/about', visible: true },
+      { id: 'nav-contact', label: 'Contact', target: '/page/contact', visible: true },
     ],
     contentPages: [
       {
-        id: 'page-delivery',
-        slug: 'delivery',
-        title: 'Air-Chilled & Express Delivery',
-        subtitle: 'Direct from Eastern Highlands farms to Port Moresby & Lae',
-        body: 'Freshly roasted coffee and pantry crates dispatch every Monday, Wednesday, and Friday via morning air cargo.',
+        id: 'page-about',
+        slug: 'about',
+        title: 'About TechNova',
+        subtitle: 'Smart Tech. Better Life.',
+        body: 'TechNova is a premier electronics boutique bringing world-class smartwatches, audio gear, and tech accessories to Papua New Guinea.',
+        visible: true,
+      },
+      {
+        id: 'page-contact',
+        slug: 'contact',
+        title: 'Contact Us',
+        subtitle: 'We are here to help 24/7',
+        body: 'Email us at hello@technova.com or call +1 555 123 4567. Visit us at 123 Tech Street, New York, NY.',
         visible: true,
       },
     ],
-    announcementText: 'Fresh Goroka Crop · Direct Support for 42 Smallholder Growers',
-    storyTitle: 'Traceable to PNG Highlands Growers',
-    storyBody:
-      'Every bag of coffee and produce box carries its grower cooperative origin, ensuring fair farm-gate pricing.',
+    announcementText: 'Free Delivery on Orders Above $50 · Secure Payments · 24/7 Customer Support',
+    storyTitle: 'Limited Time Offer: Up to 40% OFF',
+    storyBody: 'On Smartwatches, Headphones & Earbuds. Premium quality guaranteed.',
   };
   const verdantTenant: SellerTenant = {
     id: 'seller-verdant',
     slug: 'verdant-market',
-    name: 'Highlands Harvest',
-    category: 'Agriculture & Farming',
-    location: 'Goroka, Eastern Highlands',
+    name: 'TechNova',
+    category: 'Electronics & Technology',
+    location: 'Port Moresby, NCD',
     plan: 'enterprise',
     status: 'active',
-    verified: false,
-    description:
-      'Highlands coffee cooperative and fresh pantry grocer serving households and cafes across Papua New Guinea.',
+    verified: true,
+    description: 'Smart Tech. Better Life. Premium smartwatches, headphones, and earbuds.',
     businessInfo: {
-      email: 'pantry@highlandsharvest.pg',
-      phone: '+675 532 1980',
-      address: 'Elizabeth Street, Goroka, Eastern Highlands Province',
-      hours: 'Mon–Sat · 7:00 AM – 6:00 PM PGT',
-      fulfillmentNote: 'Air-freighted Monday–Friday to Port Moresby, Lae, and Madang.',
+      email: 'hello@technova.com',
+      phone: '+1 555 123 4567',
+      address: '123 Tech Street, New York, NY',
+      hours: 'Mon–Sun · 24/7 Support',
+      fulfillmentNote: 'Free Shipping on orders over $50 with secure checkout and easy returns.',
     },
     publishedConfig: verdantConfig,
     draftConfig: structuredClone(verdantConfig),
     hasUnpublishedChanges: false,
     customDomain: {
-      domain: 'pantry.verdantmarket.co',
+      domain: 'technova.co',
       status: 'pending_dns',
       cnameTarget: 'verdant-market.kinamall.com',
-      verificationRecord: 'kinamall-verify=vm5190d4',
+      verificationRecord: 'kinamall-verify=tn992101',
     },
     createdAt: now,
     updatedAt: now,

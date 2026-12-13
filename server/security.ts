@@ -137,7 +137,7 @@ export function enforcePlanAndSanitizeConfig(
 ): StorefrontConfig {
   const entitlements = PLAN_ENTITLEMENTS[plan];
 
-  // Theme selection (Growth+)
+  // Theme selection (Growth+ only)
   let nextThemeId: ThemeId = current.themeId;
   if (
     entitlements.allowIndustryThemes &&
@@ -154,6 +154,33 @@ export function enforcePlanAndSanitizeConfig(
   const logoImageUrl = sanitizeSafeImageUrl(incoming.logoImageUrl, current.logoImageUrl);
   const tagline = sanitizeText(incoming.tagline, 140, current.tagline);
   const announcementText = sanitizeText(incoming.announcementText, 140, current.announcementText);
+
+  const validSetupThemes = new Set(['classic']);
+  const setupTheme =
+    typeof incoming.setupTheme === 'string' && validSetupThemes.has(incoming.setupTheme)
+      ? (incoming.setupTheme as StorefrontConfig['setupTheme'])
+      : current.setupTheme;
+
+  const isPublished =
+    typeof incoming.isPublished === 'boolean' ? incoming.isPublished : current.isPublished;
+  const draftSetupMeta =
+    incoming.draftSetupMeta && typeof incoming.draftSetupMeta === 'object'
+      ? {
+          name: sanitizeText(incoming.draftSetupMeta.name, 60, current.draftSetupMeta?.name || ''),
+          slug: sanitizeText(incoming.draftSetupMeta.slug, 40, current.draftSetupMeta?.slug || ''),
+          category: incoming.draftSetupMeta.category ?? current.draftSetupMeta?.category,
+          location: sanitizeText(
+            incoming.draftSetupMeta.location,
+            80,
+            current.draftSetupMeta?.location || ''
+          ),
+          description: sanitizeText(
+            incoming.draftSetupMeta.description,
+            400,
+            current.draftSetupMeta?.description || ''
+          ),
+        }
+      : current.draftSetupMeta;
 
   // Colors & Typography (Growth+)
   const standardPreset = THEME_PRESETS['standard-kinamall'];
@@ -186,7 +213,7 @@ export function enforcePlanAndSanitizeConfig(
         ctaLabel: sanitizeText(incoming.hero?.ctaLabel, 32, current.hero.ctaLabel),
         bannerImageUrl: sanitizeSafeImageUrl(
           incoming.hero?.bannerImageUrl,
-          current.hero.bannerImageUrl
+          current.hero.bannerImageUrl || standardPreset.bannerImageUrl
         ),
         layout:
           incoming.hero?.layout && ALLOWED_HERO_LAYOUTS.has(incoming.hero.layout)
@@ -197,7 +224,10 @@ export function enforcePlanAndSanitizeConfig(
         ...current.hero,
         headline: sanitizeText(incoming.hero?.headline, 90, current.hero.headline),
         subheadline: tagline || current.hero.subheadline,
-        bannerImageUrl: current.hero.bannerImageUrl || standardPreset.bannerImageUrl,
+        bannerImageUrl: sanitizeSafeImageUrl(
+          incoming.hero?.bannerImageUrl,
+          current.hero.bannerImageUrl || standardPreset.bannerImageUrl
+        ),
         layout: 'split' as const,
       };
 
@@ -260,7 +290,8 @@ export function enforcePlanAndSanitizeConfig(
   let contentPages: ContentPage[] = current.contentPages;
   if (entitlements.allowNavigationAndPages && Array.isArray(incoming.contentPages)) {
     contentPages = incoming.contentPages.slice(0, 5).map((page, idx) => {
-      const rawSlug = typeof page.slug === 'string' ? page.slug.toLowerCase().replace(/[^a-z0-9-]/g, '') : '';
+      const rawSlug =
+        typeof page.slug === 'string' ? page.slug.toLowerCase().replace(/[^a-z0-9-]/g, '') : '';
       return {
         id: sanitizeText(page.id, 30, `page-${idx + 1}`),
         slug: rawSlug || `page-${idx + 1}`,
@@ -274,6 +305,9 @@ export function enforcePlanAndSanitizeConfig(
 
   return {
     themeId: nextThemeId,
+    ...(setupTheme ? { setupTheme } : {}),
+    ...(typeof isPublished === 'boolean' ? { isPublished } : {}),
+    ...(draftSetupMeta ? { draftSetupMeta } : {}),
     brandMarkText,
     logoImageUrl,
     tagline,

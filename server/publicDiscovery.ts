@@ -76,7 +76,11 @@ function isMissingSchemaError(error: { code?: string; message?: string } | null)
 function hasPublishedStorefrontConfig(config: unknown): config is StorefrontConfig {
   if (!config || typeof config !== 'object') return false;
   const candidate = config as Partial<StorefrontConfig>;
-  return typeof candidate.themeId === 'string' && candidate.themeId.trim().length > 0;
+  return (
+    candidate.isPublished !== false &&
+    typeof candidate.themeId === 'string' &&
+    candidate.themeId.trim().length > 0
+  );
 }
 
 function sanitizeSearchQuery(raw: unknown): string {

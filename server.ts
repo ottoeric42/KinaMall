@@ -1,5 +1,8 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import {
   createStandardConfig,
@@ -8,6 +11,11 @@ import {
   PLAN_ENTITLEMENTS,
   THEME_PRESETS,
 } from './src/config/themes.ts';
+import {
+  getUnderlyingThemeId,
+  inferSetupThemeFromConfig,
+  isValidStoreSetupThemeId,
+} from './src/config/storeSetupThemes.ts';
 import {
   hashPassword,
   optionalAuth,
@@ -20,6 +28,7 @@ import {
 } from './server/auth.ts';
 import {
   enforcePlanAndSanitizeConfig,
+  sanitizeSafeImageUrl,
   sanitizeText,
   validateCustomHostname,
   validateSellerSlug,
@@ -44,7 +53,11 @@ import {
   upsertCustomerProfile,
 } from './server/profilesDb.ts';
 import { getDb, getFallbackReason, getPersistenceMode, updateDb } from './server/storeDb.ts';
-import { createServerSupabaseAuthClient, verifySupabaseConnectivity } from './server/supabase.ts';
+import {
+  createServerSupabaseAuthClient,
+  getServerSupabaseDbClient,
+  verifySupabaseConnectivity,
+} from './server/supabase.ts';
 import {
   buildDiscoverySections,
   computeProductSalesMap,
@@ -68,6 +81,7 @@ import type {
   PublicUser,
   SellerOrderSubtotal,
   SellerTenant,
+  StoreSetupThemeId,
   StorefrontConfig,
   SubscriptionPlan,
   TenantResolutionResponse,
@@ -268,6 +282,10 @@ function toPublicUser(u: StoredUserRecord): PublicUser {
   };
 }
 
+function isTenantPubliclyPublished(tenant: SellerTenant): boolean {
+  return tenant.status === 'active' && tenant.publishedConfig?.isPublished !== false;
+}
+
 function resolveTenantFromDb(
   db: KinaMallDatabase,
   req: Request
@@ -285,7 +303,7 @@ function resolveTenantFromDb(
 
   const customDomainMatch = db.tenants.find(
     (t) =>
-      t.status === 'active' &&
+      isTenantPubliclyPublished(t) &&
       t.customDomain.domain &&
       t.customDomain.status === 'verified' &&
       t.customDomain.domain.toLowerCase() === host
@@ -301,14 +319,14 @@ function resolveTenantFromDb(
 
   if (host.endsWith('.kinamall.com') && host !== 'www.kinamall.com') {
     const sub = host.slice(0, -'.kinamall.com'.length);
-    const tenant = db.tenants.find((t) => t.slug === sub && t.status === 'active') || null;
+    const tenant = db.tenants.find((t) => t.slug === sub && isTenantPubliclyPublished(t)) || null;
     if (tenant) {
       return { mode: 'storefront', resolvedVia: 'subdomain', host, tenant };
     }
   }
   if (host.endsWith('.localhost')) {
     const sub = host.slice(0, -'.localhost'.length);
-    const tenant = db.tenants.find((t) => t.slug === sub && t.status === 'active') || null;
+    const tenant = db.tenants.find((t) => t.slug === sub && isTenantPubliclyPublished(t)) || null;
     if (tenant) {
       return { mode: 'storefront', resolvedVia: 'subdomain', host, tenant };
     }
@@ -316,7 +334,7 @@ function resolveTenantFromDb(
 
   const queryStore = typeof req.query.store === 'string' ? req.query.store.trim().toLowerCase() : '';
   if (queryStore) {
-    const tenant = db.tenants.find((t) => t.slug === queryStore && t.status === 'active') || null;
+    const tenant = db.tenants.find((t) => t.slug === queryStore && isTenantPubliclyPublished(t)) || null;
     if (tenant) {
       return { mode: 'storefront', resolvedVia: 'query', host, tenant };
     }
@@ -327,7 +345,7 @@ function resolveTenantFromDb(
   if (simulatedHost) {
     const byCustom = db.tenants.find(
       (t) =>
-        t.status === 'active' &&
+        isTenantPubliclyPublished(t) &&
         t.customDomain.domain &&
         t.customDomain.status === 'verified' &&
         t.customDomain.domain.toLowerCase() === simulatedHost
@@ -337,7 +355,7 @@ function resolveTenantFromDb(
     }
     if (simulatedHost.endsWith('.kinamall.com') && simulatedHost !== 'www.kinamall.com') {
       const sub = simulatedHost.slice(0, -'.kinamall.com'.length);
-      const bySub = db.tenants.find((t) => t.slug === sub && t.status === 'active') || null;
+      const bySub = db.tenants.find((t) => t.slug === sub && isTenantPubliclyPublished(t)) || null;
       if (bySub) {
         return { mode: 'storefront', resolvedVia: 'subdomain', host: simulatedHost, tenant: bySub };
       }
@@ -348,7 +366,7 @@ function resolveTenantFromDb(
   const pathMatch = pathParam.match(/^\/s\/([a-z0-9-]+)/i);
   if (pathMatch) {
     const slug = pathMatch[1].toLowerCase();
-    const tenant = db.tenants.find((t) => t.slug === slug && t.status === 'active') || null;
+    const tenant = db.tenants.find((t) => t.slug === slug && isTenantPubliclyPublished(t)) || null;
     if (tenant) {
       return { mode: 'storefront', resolvedVia: 'path', host, tenant };
     }
@@ -541,7 +559,11 @@ export function createApiApp(): express.Express {
   const defaultJsonParser = express.json({ limit: '1mb' });
   const avatarJsonParser = express.json({ limit: '4mb' });
   app.use((req, res, next) => {
-    if (req.path === '/api/customer/profile/avatar' && req.method === 'POST') {
+    if (
+      (req.path === '/api/customer/profile/avatar' ||
+        req.path === '/api/seller/store-setup/upload-image') &&
+      req.method === 'POST'
+    ) {
       avatarJsonParser(req, res, next);
     } else {
       defaultJsonParser(req, res, next);
@@ -1846,6 +1868,984 @@ export function createApiApp(): express.Express {
   );
 
   // ===========================================================================
+  // DEDICATED STORE SETUP WORKFLOW (DRAFT, PUBLISH, BRANDING UPLOAD)
+  // ===========================================================================
+
+  const STORE_ASSETS_BUCKET = 'store-assets';
+  const resolveStoreAssetUploadDir = () =>
+    process.env.VERCEL
+      ? path.join(os.tmpdir(), 'kinamall-store-assets')
+      : path.resolve(process.cwd(), 'data', 'uploads', 'store-assets');
+
+  const isTenantOwnedByAuth = (
+    tenant: SellerTenant,
+    auth: NonNullable<AuthenticatedRequest['auth']>
+  ): boolean => {
+    if (auth.role === 'admin') return true;
+    if (tenant.ownerUserId) return tenant.ownerUserId === auth.userId;
+    return auth.role === 'seller' && auth.sellerSlug === tenant.slug;
+  };
+
+  const buildPolicyContentPages = (
+    existingPages: StorefrontConfig['contentPages'],
+    storeName: string,
+    deliveryInfo: string,
+    returnsPolicy: string,
+    shippingPolicy: string,
+    warrantyPolicy: string
+  ): StorefrontConfig['contentPages'] => {
+    const customPages = existingPages.filter(
+      (p) => p.slug !== 'shipping' && p.slug !== 'returns' && p.slug !== 'warranty'
+    );
+    const updated: StorefrontConfig['contentPages'] = [...customPages];
+    if (shippingPolicy || deliveryInfo) {
+      updated.push({
+        id: 'page-shipping',
+        slug: 'shipping',
+        title: 'Shipping & Handling',
+        subtitle: deliveryInfo || `Delivery & fulfillment standards for ${storeName}`,
+        body: shippingPolicy || deliveryInfo,
+        visible: true,
+      });
+    }
+    if (returnsPolicy) {
+      updated.push({
+        id: 'page-returns',
+        slug: 'returns',
+        title: 'Returns & Refunds',
+        subtitle: `${storeName} customer return guidelines`,
+        body: returnsPolicy,
+        visible: true,
+      });
+    }
+    if (warrantyPolicy) {
+      updated.push({
+        id: 'page-warranty',
+        slug: 'warranty',
+        title: 'Warranty & Store Policy',
+        subtitle: `Quality commitment from ${storeName}`,
+        body: warrantyPolicy,
+        visible: true,
+      });
+    }
+    return updated.slice(0, 5);
+  };
+
+  app.get(
+    '/api/uploads/store-assets/:ownerKey/:filename',
+    (req, res) => {
+      const ownerKey = req.params.ownerKey;
+      const filename = req.params.filename;
+      if (
+        !/^[a-zA-Z0-9_-]{3,80}$/.test(ownerKey) ||
+        !/^(logo|banner)-[a-f0-9-]{8,40}\.(png|jpg|webp)$/.test(filename)
+      ) {
+        res.status(404).end();
+        return;
+      }
+      const rootDir = resolveStoreAssetUploadDir();
+      const targetPath = path.resolve(rootDir, ownerKey, filename);
+      if (!targetPath.startsWith(rootDir + path.sep) || !fs.existsSync(targetPath)) {
+        res.status(404).end();
+        return;
+      }
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.sendFile(targetPath);
+    }
+  );
+
+  app.post(
+    '/api/seller/store-setup/upload-image',
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      if (!req.auth) {
+        res.status(401).json({ error: 'Please sign in to upload store images.' });
+        return;
+      }
+      const kind = req.body?.kind === 'banner' ? 'banner' : req.body?.kind === 'logo' ? 'logo' : null;
+      if (!kind) {
+        res.status(400).json({ error: 'Image upload kind must be "logo" or "banner".' });
+        return;
+      }
+
+      const validated = validateAvatarDataUrl(req.body?.dataUrl);
+      if (validated.ok === false) {
+        res.status(400).json({
+          error: validated.error.replace('Profile picture', 'Store branding image'),
+        });
+        return;
+      }
+
+      const ext =
+        validated.mimeType === 'image/png'
+          ? 'png'
+          : validated.mimeType === 'image/webp'
+            ? 'webp'
+            : 'jpg';
+      const safeOwnerKey = req.auth.userId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
+      const filename = `${kind}-${crypto.randomUUID()}.${ext}`;
+
+      const { client, usingServiceRole } = getServerSupabaseDbClient();
+      if (client && usingServiceRole) {
+        try {
+          const { data: buckets } = await client.storage.listBuckets();
+          const exists = (buckets || []).some(
+            (b) => b.id === STORE_ASSETS_BUCKET || b.name === STORE_ASSETS_BUCKET
+          );
+          if (!exists) {
+            await client.storage.createBucket(STORE_ASSETS_BUCKET, {
+              public: true,
+              fileSizeLimit: MAX_AVATAR_BYTES,
+              allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
+            });
+          }
+          const objectPath = `${safeOwnerKey}/${filename}`;
+          const { error: uploadErr } = await client.storage
+            .from(STORE_ASSETS_BUCKET)
+            .upload(objectPath, validated.buffer, {
+              contentType: validated.mimeType,
+              upsert: true,
+              cacheControl: '3600',
+            });
+          if (!uploadErr) {
+            const { data: urlData } = client.storage
+              .from(STORE_ASSETS_BUCKET)
+              .getPublicUrl(objectPath);
+            if (urlData?.publicUrl) {
+              res.json({ imageUrl: urlData.publicUrl, storage: 'supabase' });
+              return;
+            }
+          }
+        } catch {
+          // Fall back cleanly to server local file storage
+        }
+      }
+
+      const targetDir = path.join(resolveStoreAssetUploadDir(), safeOwnerKey);
+      fs.mkdirSync(targetDir, { recursive: true });
+      fs.writeFileSync(path.join(targetDir, filename), validated.buffer);
+
+      res.json({
+        imageUrl: `/api/uploads/store-assets/${safeOwnerKey}/${filename}`,
+        storage: 'local',
+      });
+    })
+  );
+
+  app.get(
+    '/api/seller/store-setup',
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      if (!req.auth) {
+        res.status(401).json({ error: 'Please sign in to access Store Setup.' });
+        return;
+      }
+      const db = await getDb();
+      const ownedStores = db.tenants.filter((t) =>
+        req.auth?.role === 'admin' ? true : isTenantOwnedByAuth(t, req.auth!)
+      );
+
+      const requestedSlug =
+        typeof req.query.slug === 'string' ? req.query.slug.trim().toLowerCase() : '';
+      const isNewMode = req.query.new === '1';
+
+      let activeStore: SellerTenant | null = null;
+      if (requestedSlug) {
+        const match = db.tenants.find((t) => t.slug === requestedSlug);
+        if (!match) {
+          res.status(404).json({ error: 'Storefront not found.' });
+          return;
+        }
+        if (!isTenantOwnedByAuth(match, req.auth)) {
+          res.status(403).json({ error: 'You do not have permission to manage this storefront.' });
+          return;
+        }
+        activeStore = match;
+      } else if (!isNewMode) {
+        activeStore =
+          ownedStores.find((t) => t.slug === req.auth?.sellerSlug) || ownedStores[0] || null;
+      }
+
+      let profileDefaults: {
+        fullName: string;
+        email: string;
+        phone: string;
+        whatsappNumber: string;
+        province: string;
+        townCity: string;
+        address: string;
+      } = {
+        fullName: '',
+        email: req.auth.email,
+        phone: '',
+        whatsappNumber: '',
+        province: 'National Capital District',
+        townCity: 'Port Moresby',
+        address: '',
+      };
+
+      if (isUuid(req.auth.userId)) {
+        const { profile } = await findProfileById(req.auth.userId);
+        if (profile) {
+          profileDefaults = {
+            fullName: profile.fullName,
+            email: profile.email,
+            phone: profile.phone,
+            whatsappNumber: profile.whatsappNumber || profile.phone,
+            province: profile.defaultAddress.province || 'National Capital District',
+            townCity: profile.defaultAddress.city || 'Port Moresby',
+            address: profile.defaultAddress.address || '',
+          };
+        }
+      } else {
+        const legacy = db.users.find((u) => u.id === req.auth?.userId);
+        if (legacy) {
+          profileDefaults = {
+            fullName: legacy.fullName,
+            email: legacy.email,
+            phone: legacy.phone,
+            whatsappNumber: legacy.whatsappNumber || legacy.phone,
+            province: legacy.defaultAddress.province || 'National Capital District',
+            townCity: legacy.defaultAddress.city || 'Port Moresby',
+            address: legacy.defaultAddress.address || '',
+          };
+        }
+      }
+
+      res.json({
+        stores: ownedStores,
+        activeStore,
+        profileDefaults,
+      });
+    })
+  );
+
+  interface StoreSetupPayload {
+    targetSlug?: string;
+    setupTheme?: StoreSetupThemeId;
+    name?: string;
+    slug?: string;
+    category?: MarketplaceCategory;
+    description?: string;
+    logoImageUrl?: string;
+    bannerImageUrl?: string;
+    province?: string;
+    townCity?: string;
+    address?: string;
+    whatsapp?: string;
+    phone?: string;
+    email?: string;
+    hours?: string;
+    deliveryInfo?: string;
+    returnsPolicy?: string;
+    shippingPolicy?: string;
+    warrantyPolicy?: string;
+    plan?: SubscriptionPlan;
+  }
+
+  app.put(
+    '/api/seller/store-setup/draft',
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      if (!req.auth) {
+        res.status(401).json({ error: 'Please sign in to save your store draft.' });
+        return;
+      }
+      const db = await getDb();
+      const body = (req.body || {}) as StoreSetupPayload;
+      const targetSlug =
+        typeof body.targetSlug === 'string' ? body.targetSlug.trim().toLowerCase() : '';
+
+      const existingTarget = targetSlug
+        ? db.tenants.find((t) => t.slug === targetSlug)
+        : undefined;
+
+      if (targetSlug && !existingTarget) {
+        res.status(404).json({ error: 'Target storefront not found.' });
+        return;
+      }
+      if (existingTarget && !isTenantOwnedByAuth(existingTarget, req.auth)) {
+        res.status(403).json({ error: 'You do not have permission to manage this storefront.' });
+        return;
+      }
+      if (!existingTarget && !db.platformConfig.allowNewSellerRegistration && req.auth.role !== 'admin') {
+        res.status(403).json({ error: 'New seller onboarding is currently paused.' });
+        return;
+      }
+
+      const setupTheme: StoreSetupThemeId = isValidStoreSetupThemeId(body.setupTheme)
+        ? body.setupTheme
+        : existingTarget
+          ? inferSetupThemeFromConfig(existingTarget.draftConfig)
+          : 'classic';
+
+      const name = sanitizeText(body.name, 60, existingTarget?.name || '');
+      if (!name || name.length < 2) {
+        res.status(400).json({ error: 'Store name must be at least 2 characters to save a draft.' });
+        return;
+      }
+
+      const rawSlug =
+        typeof body.slug === 'string' && body.slug.trim()
+          ? body.slug
+          : existingTarget?.slug || name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const slugCheck = validateSellerSlug(rawSlug);
+      if (!slugCheck.ok) {
+        res.status(400).json({ error: slugCheck.error });
+        return;
+      }
+
+      const slugConflict = db.tenants.find(
+        (t) => t.slug === slugCheck.slug && t.id !== existingTarget?.id
+      );
+      if (slugConflict) {
+        res.status(409).json({
+          error: `Subdomain ${slugCheck.slug}.kinamall.com is already registered.`,
+        });
+        return;
+      }
+
+      const category: MarketplaceCategory =
+        body.category && VALID_MARKETPLACE_CATEGORIES.has(body.category)
+          ? body.category
+          : existingTarget?.category || normalizeMarketplaceCategory(body.category, 'Home & Living');
+
+      const province = sanitizeText(body.province, 80, existingTarget?.businessInfo.province || '');
+      const townCity = sanitizeText(body.townCity, 80, existingTarget?.businessInfo.townCity || '');
+      const locationLabel =
+        townCity && province
+          ? `${townCity}, ${province}`
+          : townCity || province || existingTarget?.location || 'Port Moresby, NCD';
+
+      const description = sanitizeText(
+        body.description,
+        400,
+        existingTarget?.description || ''
+      );
+      const logoImageUrl =
+        typeof body.logoImageUrl === 'string'
+          ? sanitizeSafeImageUrl(body.logoImageUrl, '')
+          : existingTarget?.draftConfig.logoImageUrl || '';
+      const bannerImageUrl =
+        typeof body.bannerImageUrl === 'string'
+          ? sanitizeSafeImageUrl(body.bannerImageUrl, '')
+          : existingTarget?.draftConfig.hero.bannerImageUrl || '';
+
+      const email = sanitizeText(body.email, 80, existingTarget?.businessInfo.email || req.auth.email);
+      const phone = sanitizeText(body.phone, 32, existingTarget?.businessInfo.phone || '');
+      const whatsapp = sanitizeText(
+        body.whatsapp,
+        32,
+        existingTarget?.businessInfo.whatsapp || phone
+      );
+      const address = sanitizeText(body.address, 140, existingTarget?.businessInfo.address || '');
+      const hours = sanitizeText(
+        body.hours,
+        60,
+        existingTarget?.businessInfo.hours || 'Mon–Sat · 8:30 AM – 5:30 PM PGT'
+      );
+      const deliveryInfo = sanitizeText(
+        body.deliveryInfo,
+        240,
+        existingTarget?.businessInfo.fulfillmentNote || ''
+      );
+      const returnsPolicy = sanitizeText(
+        body.returnsPolicy,
+        1200,
+        existingTarget?.businessInfo.returnsPolicy || ''
+      );
+      const shippingPolicy = sanitizeText(
+        body.shippingPolicy,
+        1200,
+        existingTarget?.businessInfo.shippingPolicy || ''
+      );
+      const warrantyPolicy = sanitizeText(
+        body.warrantyPolicy,
+        1200,
+        existingTarget?.businessInfo.warrantyPolicy || ''
+      );
+
+      let savedTenant: SellerTenant | null = null;
+      let createdProduct: Product | undefined;
+
+      if (!existingTarget) {
+        const plan: SubscriptionPlan =
+          body.plan && body.plan in PLAN_ENTITLEMENTS ? body.plan : 'starter';
+        const tagline = sanitizeText(
+          description,
+          140,
+          `Independent ${category.toLowerCase()} storefront in ${locationLabel}.`
+        );
+        const provisioned = createTenantRecord({
+          name,
+          slug: slugCheck.slug,
+          category,
+          location: locationLabel,
+          plan,
+          tagline,
+          email: email || req.auth.email,
+          phone: phone || whatsapp,
+          address: address || locationLabel,
+          hours,
+          ownerUserId: req.auth.userId,
+        });
+
+        const draftThemeId =
+          plan === 'starter'
+            ? provisioned.tenant.draftConfig.themeId
+            : getUnderlyingThemeId(setupTheme);
+        const preset = THEME_PRESETS[draftThemeId];
+        const nextDraftConfig: StorefrontConfig = {
+          ...provisioned.tenant.draftConfig,
+          themeId: draftThemeId,
+          setupTheme,
+          isPublished: false,
+          logoImageUrl,
+          tagline,
+          colors: plan === 'starter' ? provisioned.tenant.draftConfig.colors : { ...preset.colors },
+          fontPair:
+            plan === 'starter' ? provisioned.tenant.draftConfig.fontPair : preset.defaultFontPair,
+          productLayout:
+            plan === 'starter'
+              ? provisioned.tenant.draftConfig.productLayout
+              : preset.defaultProductLayout,
+          hero: {
+            ...provisioned.tenant.draftConfig.hero,
+            bannerImageUrl: bannerImageUrl || preset.bannerImageUrl,
+            subheadline: tagline,
+          },
+          contentPages: buildPolicyContentPages(
+            provisioned.tenant.draftConfig.contentPages,
+            name,
+            deliveryInfo,
+            returnsPolicy,
+            shippingPolicy,
+            warrantyPolicy
+          ),
+        };
+
+        provisioned.tenant.description = description;
+        provisioned.tenant.businessInfo = {
+          email,
+          phone,
+          whatsapp,
+          province,
+          townCity,
+          address,
+          hours,
+          fulfillmentNote: deliveryInfo,
+          returnsPolicy,
+          shippingPolicy,
+          warrantyPolicy,
+        };
+        provisioned.tenant.draftConfig = nextDraftConfig;
+        provisioned.tenant.publishedConfig = {
+          ...structuredClone(nextDraftConfig),
+          isPublished: false,
+        };
+        provisioned.tenant.hasUnpublishedChanges = true;
+        createdProduct = provisioned.product;
+
+        await updateDb((draftDb) => {
+          draftDb.tenants.unshift(provisioned.tenant);
+          draftDb.products.unshift(provisioned.product);
+          const legacyUser = draftDb.users.find((u) => u.id === req.auth?.userId);
+          if (legacyUser) {
+            if (legacyUser.role !== 'admin') legacyUser.role = 'seller';
+            if (!legacyUser.sellerSlug) legacyUser.sellerSlug = provisioned.tenant.slug;
+          }
+        });
+        savedTenant = provisioned.tenant;
+      } else {
+        await updateDb((draftDb) => {
+          const t = draftDb.tenants.find((item) => item.id === existingTarget.id);
+          if (!t) return;
+
+          const isUnpublishedStore = t.publishedConfig?.isPublished === false;
+          const nextUnderlyingTheme =
+            t.plan === 'starter' ? t.draftConfig.themeId : getUnderlyingThemeId(setupTheme);
+          const preset = THEME_PRESETS[nextUnderlyingTheme];
+          const themeChanged = inferSetupThemeFromConfig(t.draftConfig) !== setupTheme;
+          const nextTagline = sanitizeText(description, 140, t.draftConfig.tagline);
+          const nextBrandMark =
+            name
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((w) => w[0]?.toUpperCase() || '')
+              .join('') || t.draftConfig.brandMarkText;
+
+          t.businessInfo = {
+            email,
+            phone,
+            whatsapp,
+            province,
+            townCity,
+            address,
+            hours,
+            fulfillmentNote: deliveryInfo,
+            returnsPolicy,
+            shippingPolicy,
+            warrantyPolicy,
+          };
+
+          t.draftConfig = {
+            ...t.draftConfig,
+            themeId: nextUnderlyingTheme,
+            setupTheme,
+            isPublished: !isUnpublishedStore,
+            brandMarkText: nextBrandMark,
+            logoImageUrl,
+            tagline: nextTagline,
+            ...(t.plan !== 'starter' && themeChanged
+              ? {
+                  colors: { ...preset.colors },
+                  fontPair: preset.defaultFontPair,
+                  productLayout: preset.defaultProductLayout,
+                }
+              : {}),
+            hero: {
+              ...t.draftConfig.hero,
+              headline: `${name} — Official Storefront`,
+              subheadline: nextTagline,
+              bannerImageUrl:
+                bannerImageUrl ||
+                (themeChanged ? preset.bannerImageUrl : t.draftConfig.hero.bannerImageUrl),
+            },
+            contentPages: buildPolicyContentPages(
+              t.draftConfig.contentPages,
+              name,
+              deliveryInfo,
+              returnsPolicy,
+              shippingPolicy,
+              warrantyPolicy
+            ),
+            draftSetupMeta: isUnpublishedStore
+              ? undefined
+              : {
+                  name,
+                  slug: t.slug,
+                  category,
+                  location: locationLabel,
+                  description,
+                },
+          };
+
+          if (isUnpublishedStore) {
+            const oldSlug = t.slug;
+            t.name = name;
+            t.slug = slugCheck.slug;
+            t.category = category;
+            t.location = locationLabel;
+            t.description = description;
+            t.customDomain.cnameTarget = `${slugCheck.slug}.kinamall.com`;
+            t.publishedConfig = {
+              ...structuredClone(t.draftConfig),
+              isPublished: false,
+            };
+            for (const prod of draftDb.products) {
+              if (prod.sellerId === t.id) {
+                prod.sellerSlug = slugCheck.slug;
+                prod.sellerName = name;
+                if (prod.id === `prod-${oldSlug}-1`) {
+                  prod.title = `${name} Signature Item`;
+                  prod.category = category;
+                  prod.marketplaceCategory = category;
+                }
+              }
+            }
+          }
+
+          t.hasUnpublishedChanges = true;
+          t.updatedAt = new Date().toISOString();
+          savedTenant = t;
+        });
+      }
+
+      if (!savedTenant) {
+        res.status(500).json({ error: 'Failed to save store draft.' });
+        return;
+      }
+
+      let updatedUser: PublicUser | null = null;
+      if (isUuid(req.auth.userId)) {
+        updatedUser = await activateSellerProfileById(req.auth.userId, savedTenant.slug);
+      } else {
+        const latestDb = await getDb();
+        const legacy = latestDb.users.find((u) => u.id === req.auth?.userId);
+        if (legacy) {
+          updatedUser = reconcileUserSellerOwnership(toPublicUser(legacy), latestDb.tenants);
+        }
+      }
+
+      const refreshedRole: PublicUser['role'] =
+        updatedUser?.role ?? (req.auth.role === 'admin' ? 'admin' : 'seller');
+      const refreshedSlug =
+        updatedUser?.sellerSlug ?? req.auth.sellerSlug ?? savedTenant.slug;
+      const refreshedToken = signSessionToken({
+        userId: req.auth.userId,
+        email: req.auth.email,
+        role: refreshedRole,
+        sellerSlug: refreshedSlug,
+      });
+
+      res.json({
+        tenant: savedTenant,
+        ...(createdProduct ? { product: createdProduct } : {}),
+        token: refreshedToken,
+        ...(updatedUser ? { user: updatedUser } : {}),
+      });
+    })
+  );
+
+  app.post(
+    '/api/seller/store-setup/publish',
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      if (!req.auth) {
+        res.status(401).json({ error: 'Please sign in to publish your store.' });
+        return;
+      }
+      const db = await getDb();
+      const body = (req.body || {}) as StoreSetupPayload;
+      const targetSlug =
+        typeof body.targetSlug === 'string' ? body.targetSlug.trim().toLowerCase() : '';
+
+      const existingTarget = targetSlug
+        ? db.tenants.find((t) => t.slug === targetSlug)
+        : undefined;
+
+      if (targetSlug && !existingTarget) {
+        res.status(404).json({ error: 'Target storefront not found.' });
+        return;
+      }
+      if (existingTarget && !isTenantOwnedByAuth(existingTarget, req.auth)) {
+        res.status(403).json({ error: 'You do not have permission to publish this storefront.' });
+        return;
+      }
+      if (!existingTarget && !db.platformConfig.allowNewSellerRegistration && req.auth.role !== 'admin') {
+        res.status(403).json({ error: 'New seller onboarding is currently paused.' });
+        return;
+      }
+
+      const fieldErrors: Record<string, string> = {};
+      if (body.setupTheme !== undefined && !isValidStoreSetupThemeId(body.setupTheme)) {
+        fieldErrors.setupTheme = 'Please choose the Classic storefront theme.';
+      }
+
+      const name = sanitizeText(body.name, 60);
+      if (name.length < 2) {
+        fieldErrors.name = 'Store name must be at least 2 characters.';
+      }
+
+      const rawSlug =
+        typeof body.slug === 'string' && body.slug.trim()
+          ? body.slug
+          : existingTarget?.slug || name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const slugCheck = validateSellerSlug(rawSlug);
+      if (!slugCheck.ok) {
+        fieldErrors.slug = slugCheck.error || 'Enter a valid subdomain slug.';
+      } else {
+        const conflict = db.tenants.find(
+          (t) => t.slug === slugCheck.slug && t.id !== existingTarget?.id
+        );
+        if (conflict) {
+          fieldErrors.slug = `Subdomain ${slugCheck.slug}.kinamall.com is already taken.`;
+        }
+      }
+
+      if (!body.category || !VALID_MARKETPLACE_CATEGORIES.has(body.category)) {
+        fieldErrors.category = 'Please select a valid marketplace category.';
+      }
+
+      const description = sanitizeText(body.description, 400);
+      if (description.length < 15) {
+        fieldErrors.description = 'Store description must be at least 15 characters.';
+      }
+
+      const province = sanitizeText(body.province, 80);
+      if (province.length < 2) {
+        fieldErrors.province = 'Please select your PNG province.';
+      }
+
+      const townCity = sanitizeText(body.townCity, 80);
+      if (townCity.length < 2) {
+        fieldErrors.townCity = 'Please select or enter your town or city.';
+      }
+
+      const address = sanitizeText(body.address, 140);
+      if (address.length < 4) {
+        fieldErrors.address = 'Enter a street, suburb, or pickup address (at least 4 characters).';
+      }
+
+      const whatsapp = sanitizeText(body.whatsapp, 32);
+      if (!whatsapp || !isValidWhatsAppPhone(whatsapp)) {
+        fieldErrors.whatsapp = 'Enter a valid PNG WhatsApp number (e.g. +675 7123 4490).';
+      }
+
+      const phone = sanitizeText(body.phone, 32);
+      if (!phone || !isValidWhatsAppPhone(phone)) {
+        fieldErrors.phone = 'Enter a valid PNG contact phone number.';
+      }
+
+      const email = sanitizeText(body.email, 80).toLowerCase();
+      if (!email || !EMAIL_REGEX.test(email)) {
+        fieldErrors.email = 'Enter a valid business email address.';
+      }
+
+      const deliveryInfo = sanitizeText(body.deliveryInfo, 240);
+      if (deliveryInfo.length < 10) {
+        fieldErrors.deliveryInfo = 'Describe how orders are delivered or picked up (min 10 characters).';
+      }
+
+      const returnsPolicy = sanitizeText(body.returnsPolicy, 1200);
+      if (returnsPolicy.length < 10) {
+        fieldErrors.returnsPolicy = 'Returns & refunds policy is required before publishing (min 10 characters).';
+      }
+
+      const shippingPolicy = sanitizeText(body.shippingPolicy, 1200);
+      if (shippingPolicy.length < 10) {
+        fieldErrors.shippingPolicy = 'Shipping & handling policy is required before publishing (min 10 characters).';
+      }
+
+      const warrantyPolicy = sanitizeText(body.warrantyPolicy, 1200);
+
+      if (Object.keys(fieldErrors).length > 0) {
+        res.status(400).json({
+          error: 'Complete all required store details and policies before publishing your store.',
+          fieldErrors,
+        });
+        return;
+      }
+
+      const setupTheme: StoreSetupThemeId = isValidStoreSetupThemeId(body.setupTheme)
+        ? body.setupTheme
+        : 'classic';
+      const category = body.category as MarketplaceCategory;
+      const locationLabel = `${townCity}, ${province}`;
+      const logoImageUrl =
+        typeof body.logoImageUrl === 'string'
+          ? sanitizeSafeImageUrl(body.logoImageUrl, '')
+          : existingTarget?.draftConfig.logoImageUrl || '';
+      const bannerImageUrl =
+        typeof body.bannerImageUrl === 'string'
+          ? sanitizeSafeImageUrl(body.bannerImageUrl, '')
+          : existingTarget?.draftConfig.hero.bannerImageUrl || '';
+      const hours = sanitizeText(
+        body.hours,
+        60,
+        existingTarget?.businessInfo.hours || 'Mon–Sat · 8:30 AM – 5:30 PM PGT'
+      );
+      const tagline = sanitizeText(description, 140, description);
+      const brandMarkText =
+        name
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((w) => w[0]?.toUpperCase() || '')
+          .join('') || 'KM';
+
+      let publishedTenant: SellerTenant | null = null;
+      let createdProduct: Product | undefined;
+
+      if (!existingTarget) {
+        const plan: SubscriptionPlan =
+          body.plan && body.plan in PLAN_ENTITLEMENTS ? body.plan : 'starter';
+        const provisioned = createTenantRecord({
+          name,
+          slug: slugCheck.slug,
+          category,
+          location: locationLabel,
+          plan,
+          tagline,
+          email,
+          phone,
+          address,
+          hours,
+          ownerUserId: req.auth.userId,
+        });
+        const nextUnderlyingTheme =
+          plan === 'starter'
+            ? provisioned.tenant.draftConfig.themeId
+            : getUnderlyingThemeId(setupTheme);
+        const preset = THEME_PRESETS[nextUnderlyingTheme];
+        const nextConfig: StorefrontConfig = {
+          ...provisioned.tenant.draftConfig,
+          themeId: nextUnderlyingTheme,
+          setupTheme,
+          isPublished: true,
+          brandMarkText,
+          logoImageUrl,
+          tagline,
+          colors: plan === 'starter' ? provisioned.tenant.draftConfig.colors : { ...preset.colors },
+          fontPair:
+            plan === 'starter' ? provisioned.tenant.draftConfig.fontPair : preset.defaultFontPair,
+          productLayout:
+            plan === 'starter'
+              ? provisioned.tenant.draftConfig.productLayout
+              : preset.defaultProductLayout,
+          hero: {
+            ...provisioned.tenant.draftConfig.hero,
+            headline: `${name} — Official Storefront`,
+            subheadline: tagline,
+            bannerImageUrl: bannerImageUrl || preset.bannerImageUrl,
+          },
+          contentPages: buildPolicyContentPages(
+            provisioned.tenant.draftConfig.contentPages,
+            name,
+            deliveryInfo,
+            returnsPolicy,
+            shippingPolicy,
+            warrantyPolicy
+          ),
+        };
+        provisioned.tenant.description = description;
+        provisioned.tenant.businessInfo = {
+          email,
+          phone,
+          whatsapp,
+          province,
+          townCity,
+          address,
+          hours,
+          fulfillmentNote: deliveryInfo,
+          returnsPolicy,
+          shippingPolicy,
+          warrantyPolicy,
+        };
+        provisioned.tenant.draftConfig = nextConfig;
+        provisioned.tenant.publishedConfig = structuredClone(nextConfig);
+        provisioned.tenant.hasUnpublishedChanges = false;
+        createdProduct = provisioned.product;
+
+        await updateDb((draftDb) => {
+          draftDb.tenants.unshift(provisioned.tenant);
+          draftDb.products.unshift(provisioned.product);
+          const legacyUser = draftDb.users.find((u) => u.id === req.auth?.userId);
+          if (legacyUser) {
+            if (legacyUser.role !== 'admin') legacyUser.role = 'seller';
+            if (!legacyUser.sellerSlug) legacyUser.sellerSlug = provisioned.tenant.slug;
+          }
+        });
+        publishedTenant = provisioned.tenant;
+      } else {
+        await updateDb((draftDb) => {
+          const t = draftDb.tenants.find((item) => item.id === existingTarget.id);
+          if (!t) return;
+
+          const canChangeSlug = t.publishedConfig?.isPublished === false;
+          const nextSlug = canChangeSlug ? slugCheck.slug : t.slug;
+          const nextUnderlyingTheme =
+            t.plan === 'starter' ? t.draftConfig.themeId : getUnderlyingThemeId(setupTheme);
+          const preset = THEME_PRESETS[nextUnderlyingTheme];
+          const themeChanged = inferSetupThemeFromConfig(t.draftConfig) !== setupTheme;
+
+          t.name = name;
+          t.slug = nextSlug;
+          t.category = category;
+          t.location = locationLabel;
+          t.description = description;
+          t.customDomain.cnameTarget = `${nextSlug}.kinamall.com`;
+          t.businessInfo = {
+            email,
+            phone,
+            whatsapp,
+            province,
+            townCity,
+            address,
+            hours,
+            fulfillmentNote: deliveryInfo,
+            returnsPolicy,
+            shippingPolicy,
+            warrantyPolicy,
+          };
+
+          const finalizedConfig: StorefrontConfig = {
+            ...t.draftConfig,
+            themeId: nextUnderlyingTheme,
+            setupTheme,
+            isPublished: true,
+            brandMarkText,
+            logoImageUrl,
+            tagline,
+            ...(t.plan !== 'starter' && themeChanged
+              ? {
+                  colors: { ...preset.colors },
+                  fontPair: preset.defaultFontPair,
+                  productLayout: preset.defaultProductLayout,
+                }
+              : {}),
+            hero: {
+              ...t.draftConfig.hero,
+              headline: `${name} — Official Storefront`,
+              subheadline: tagline,
+              bannerImageUrl:
+                bannerImageUrl || t.draftConfig.hero.bannerImageUrl || preset.bannerImageUrl,
+            },
+            contentPages: buildPolicyContentPages(
+              t.draftConfig.contentPages,
+              name,
+              deliveryInfo,
+              returnsPolicy,
+              shippingPolicy,
+              warrantyPolicy
+            ),
+          };
+          delete finalizedConfig.draftSetupMeta;
+
+          t.draftConfig = finalizedConfig;
+          t.publishedConfig = structuredClone(finalizedConfig);
+          t.hasUnpublishedChanges = false;
+          t.updatedAt = new Date().toISOString();
+
+          for (const prod of draftDb.products) {
+            if (prod.sellerId === t.id) {
+              prod.sellerSlug = nextSlug;
+              prod.sellerName = name;
+            }
+          }
+
+          publishedTenant = t;
+        });
+      }
+
+      if (!publishedTenant) {
+        res.status(500).json({ error: 'Failed to publish storefront.' });
+        return;
+      }
+
+      let updatedUser: PublicUser | null = null;
+      if (isUuid(req.auth.userId)) {
+        updatedUser = await activateSellerProfileById(req.auth.userId, publishedTenant.slug);
+      } else {
+        const latestDb = await getDb();
+        const legacy = latestDb.users.find((u) => u.id === req.auth?.userId);
+        if (legacy) {
+          updatedUser = reconcileUserSellerOwnership(toPublicUser(legacy), latestDb.tenants);
+        }
+      }
+
+      const refreshedRole: PublicUser['role'] =
+        updatedUser?.role ?? (req.auth.role === 'admin' ? 'admin' : 'seller');
+      const refreshedSlug =
+        updatedUser?.sellerSlug ?? req.auth.sellerSlug ?? publishedTenant.slug;
+      const refreshedToken = signSessionToken({
+        userId: req.auth.userId,
+        email: req.auth.email,
+        role: refreshedRole,
+        sellerSlug: refreshedSlug,
+      });
+
+      res.json({
+        tenant: publishedTenant,
+        ...(createdProduct ? { product: createdProduct } : {}),
+        token: refreshedToken,
+        ...(updatedUser ? { user: updatedUser } : {}),
+      });
+    })
+  );
+
+  // ===========================================================================
   // SELLER DASHBOARD & STORE BUILDER (TENANT-OWNED OR ADMIN)
   // ===========================================================================
 
@@ -1979,13 +2979,14 @@ export function createApiApp(): express.Express {
 
         if (incomingBusinessInfo && typeof incomingBusinessInfo === 'object') {
           tenant.businessInfo = {
+            ...tenant.businessInfo,
             email: sanitizeText(incomingBusinessInfo.email, 80, tenant.businessInfo.email),
             phone: sanitizeText(incomingBusinessInfo.phone, 32, tenant.businessInfo.phone),
-            address: sanitizeText(incomingBusinessInfo.address, 120, tenant.businessInfo.address),
+            address: sanitizeText(incomingBusinessInfo.address, 140, tenant.businessInfo.address),
             hours: sanitizeText(incomingBusinessInfo.hours, 60, tenant.businessInfo.hours),
             fulfillmentNote: sanitizeText(
               incomingBusinessInfo.fulfillmentNote,
-              160,
+              240,
               tenant.businessInfo.fulfillmentNote
             ),
           };

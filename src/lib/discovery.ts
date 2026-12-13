@@ -97,7 +97,11 @@ export function computeTrendingScore(
 }
 
 export function getActiveTenantIdSet(tenants: SellerTenant[]): Set<string> {
-  return new Set(tenants.filter((t) => t.status === 'active').map((t) => t.id));
+  return new Set(
+    tenants
+      .filter((t) => t.status === 'active' && t.publishedConfig?.isPublished !== false)
+      .map((t) => t.id)
+  );
 }
 
 export function isProductDiscoverable(product: Product, activeTenantIds: Set<string>): boolean {

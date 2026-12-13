@@ -639,9 +639,10 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
             {activeTab === 'themes' && (
               <div className="space-y-4">
                 <div>
-                  <h2 className="text-base font-semibold text-slate-900">Theme Library</h2>
+                  <h2 className="text-base font-semibold text-slate-900">Storefront Themes</h2>
                   <p className="mt-1 text-xs text-slate-500">
-                    Every PNG seller begins on the Standard KinaMall theme. Growth and Enterprise unlock specialized industry themes.
+                    Starter stores use Standard KinaMall. Growth and Enterprise unlock specialized
+                    industry themes.
                   </p>
                 </div>
 
@@ -1116,7 +1117,8 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
                       Navigation &amp; Content Pages
                     </h2>
                     <p className="mt-1 text-xs text-slate-500">
-                      Configure header navigation labels, business info, and custom store pages.
+                      Configure header navigation labels and custom store pages (About, Warranty,
+                      Shipping).
                     </p>
                   </div>
                   {!entitlements.allowNavigationAndPages && (

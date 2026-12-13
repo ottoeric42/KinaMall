@@ -9,8 +9,8 @@ import { MarketplaceHome } from './components/MarketplaceHome.tsx';
 import { MobileBottomNav } from './components/MobileBottomNav.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { SellerDashboardView } from './components/SellerDashboardView.tsx';
-import { SellerOnboardingModal } from './components/SellerOnboardingModal.tsx';
 import { StorefrontRenderer } from './components/StorefrontRenderer.tsx';
+import { StoreSetupPage } from './components/StoreSetupPage.tsx';
 import { ThemeCustomizerStudio } from './components/ThemeCustomizerStudio.tsx';
 import {
   adaptiveAuthStorage,
@@ -52,6 +52,7 @@ const VALID_TABS = new Set<MarketplaceSectionTab>([
   'account',
   'edit-profile',
   'seller',
+  'store-setup',
   'builder',
   'admin',
 ]);
@@ -69,6 +70,7 @@ interface ParsedLocationRoute {
   tab: MarketplaceSectionTab;
   authMode?: 'login' | 'register';
   sellerSlug?: string;
+  storeSetupNew?: boolean;
   searchQuery?: string;
   searchType?: SearchResultTypeFilter;
   category?: MarketplaceCategory | 'All';
@@ -162,6 +164,13 @@ function parseLocationRoute(pathname: string, search: string): ParsedLocationRou
   }
 
   if (head === 'seller') {
+    if (sub === 'store-setup') {
+      return {
+        tab: 'store-setup',
+        sellerSlug: params.get('slug')?.trim().toLowerCase() || undefined,
+        storeSetupNew: params.get('new') === '1',
+      };
+    }
     return { tab: 'seller', sellerSlug: sub };
   }
 
@@ -189,6 +198,7 @@ function buildMarketplacePath(options: {
   authMode?: 'login' | 'register';
   isSignedIn?: boolean;
   sellerSlug?: string;
+  storeSetupNew?: boolean;
   searchQuery?: string;
   searchType?: SearchResultTypeFilter;
   category?: MarketplaceCategory | 'All';
@@ -200,6 +210,7 @@ function buildMarketplacePath(options: {
     authMode,
     isSignedIn,
     sellerSlug,
+    storeSetupNew,
     searchQuery,
     searchType,
     category,
@@ -228,6 +239,16 @@ function buildMarketplacePath(options: {
       return '/account/edit';
     case 'seller':
       return sellerSlug ? `/seller/${encodeURIComponent(sellerSlug)}` : '/seller';
+    case 'store-setup': {
+      const qs = new URLSearchParams();
+      if (storeSetupNew) {
+        qs.set('new', '1');
+      } else if (sellerSlug) {
+        qs.set('slug', sellerSlug);
+      }
+      const query = qs.toString();
+      return query ? `/seller/store-setup?${query}` : '/seller/store-setup';
+    }
     case 'builder':
       return sellerSlug ? `/builder/${encodeURIComponent(sellerSlug)}` : '/builder';
     case 'admin':
@@ -311,7 +332,12 @@ export default function App() {
     }
   });
   const [cartOpen, setCartOpen] = useState(false);
-  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [storeSetupTargetSlug, setStoreSetupTargetSlug] = useState<string | null>(
+    initialRoute.tab === 'store-setup' ? initialRoute.sellerSlug || null : null
+  );
+  const [storeSetupNewMode, setStoreSetupNewMode] = useState<boolean>(
+    Boolean(initialRoute.tab === 'store-setup' && initialRoute.storeSetupNew)
+  );
 
   useEffect(() => {
     try {
@@ -411,6 +437,10 @@ export default function App() {
         if (parsedRoute.authMode) {
           setPreferredAuthMode(parsedRoute.authMode);
         }
+        if (parsedRoute.tab === 'store-setup') {
+          setStoreSetupTargetSlug(parsedRoute.sellerSlug || null);
+          setStoreSetupNewMode(Boolean(parsedRoute.storeSetupNew));
+        }
         if (parsedRoute.tab === 'search') {
           setSearchQuery(parsedRoute.searchQuery ?? '');
           setSearchType(parsedRoute.searchType ?? 'all');
@@ -458,6 +488,10 @@ export default function App() {
       setActiveTab(parsed.tab);
       if (parsed.authMode) {
         setPreferredAuthMode(parsed.authMode);
+      }
+      if (parsed.tab === 'store-setup') {
+        setStoreSetupTargetSlug(parsed.sellerSlug || null);
+        setStoreSetupNewMode(Boolean(parsed.storeSetupNew));
       }
       if (parsed.sellerSlug) {
         setSelectedSellerSlug(parsed.sellerSlug);
@@ -613,6 +647,9 @@ export default function App() {
     } else if (activeTab === 'builder' && activeStudioTenant) {
       document.title = `${activeStudioTenant.name} Store Builder — KinaMall`;
       manifestLink.href = `/api/tenants/${activeStudioTenant.slug}/manifest.webmanifest`;
+    } else if (activeTab === 'store-setup') {
+      document.title = 'Setup Your Store — KinaMall';
+      manifestLink.href = '/manifest.webmanifest';
     } else if (activeTab === 'edit-profile') {
       document.title = 'Edit Profile — KinaMall';
       manifestLink.href = '/manifest.webmanifest';
@@ -660,6 +697,7 @@ export default function App() {
     overrides?: {
       authMode?: 'login' | 'register';
       sellerSlug?: string;
+      storeSetupNew?: boolean;
       searchQuery?: string;
       searchType?: SearchResultTypeFilter;
       category?: MarketplaceCategory | 'All';
@@ -677,7 +715,13 @@ export default function App() {
       isSignedIn: Boolean(currentUser),
       sellerSlug:
         overrides?.sellerSlug ??
-        (tab === 'seller' || tab === 'builder' ? selectedSellerSlug : undefined),
+        (tab === 'seller' || tab === 'builder'
+          ? selectedSellerSlug
+          : tab === 'store-setup'
+            ? storeSetupTargetSlug || undefined
+            : undefined),
+      storeSetupNew:
+        overrides?.storeSetupNew ?? (tab === 'store-setup' ? storeSetupNewMode : false),
       searchQuery: overrides?.searchQuery ?? searchQuery,
       searchType: overrides?.searchType ?? searchType,
       category: overrides?.category ?? selectedCategory,
@@ -715,13 +759,20 @@ export default function App() {
     navigateToMarketplaceTab('seller', { sellerSlug: slug });
   };
 
-  const openSellerOnboardingFlow = () => {
+  const navigateToStoreSetup = (options?: { newStore?: boolean; storeSlug?: string }) => {
     if (!currentUser) {
       navigateToAuthMode('register', true);
       return;
     }
+    const nextNew = Boolean(options?.newStore);
+    const nextSlug = nextNew ? null : options?.storeSlug || null;
     setPendingSetupStoreIntent(false);
-    setOnboardingOpen(true);
+    setStoreSetupNewMode(nextNew);
+    setStoreSetupTargetSlug(nextSlug);
+    navigateToMarketplaceTab('store-setup', {
+      sellerSlug: nextSlug || undefined,
+      storeSetupNew: nextNew,
+    });
   };
 
   const handleSetupMyStore = () => {
@@ -736,25 +787,18 @@ export default function App() {
         (currentUser.role === 'seller' && !t.ownerUserId && currentUser.sellerSlug === t.slug)
     );
 
+    const draftStore = ownedTenants.find((t) => t.publishedConfig?.isPublished === false);
+    if (draftStore) {
+      navigateToStoreSetup({ storeSlug: draftStore.slug });
+      return;
+    }
+
     if (ownedTenants.length > 0) {
-      const activeOwned =
-        ownedTenants.find((t) => t.slug === selectedSellerSlug) || ownedTenants[0];
-      navigateToSellerDashboard(activeOwned.slug);
+      navigateToStoreSetup({ storeSlug: ownedTenants[0].slug });
       return;
     }
 
-    if (currentUser.role === 'seller' && currentUser.sellerSlug) {
-      navigateToSellerDashboard(currentUser.sellerSlug);
-      return;
-    }
-
-    if (currentUser.role === 'admin') {
-      navigateToMarketplaceTab('seller');
-      return;
-    }
-
-    setPendingSetupStoreIntent(false);
-    setOnboardingOpen(true);
+    navigateToStoreSetup({ newStore: true });
   };
 
   // Sync URL query params quietly when search filters change on /search
@@ -818,6 +862,7 @@ export default function App() {
   }, []);
 
   const handleAddToCart = (product: Product) => {
+    if (product.stock <= 0) return;
     handleTrackEngagement(product.id, 'click');
     setCart((prev) => {
       const existing = prev.find((i) => i.productId === product.id);
@@ -901,19 +946,26 @@ export default function App() {
     }
 
     if (shouldContinueToSetup && !createdTenant) {
-      const ownedStore = tenants.find(
+      const ownedStores = tenants.filter(
         (t) =>
           t.ownerUserId === user.id ||
           (user.role === 'seller' && !t.ownerUserId && user.sellerSlug === t.slug)
       );
-      if (ownedStore) {
-        navigateToSellerDashboard(ownedStore.slug);
+      const draftStore = ownedStores.find((t) => t.publishedConfig?.isPublished === false);
+      if (draftStore) {
+        setStoreSetupNewMode(false);
+        setStoreSetupTargetSlug(draftStore.slug);
+        navigateToMarketplaceTab('store-setup', { sellerSlug: draftStore.slug, storeSetupNew: false });
+      } else if (ownedStores.length > 0) {
+        navigateToSellerDashboard(ownedStores[0].slug);
       } else if (user.role === 'seller' && user.sellerSlug) {
         navigateToSellerDashboard(user.sellerSlug);
       } else if (user.role === 'admin') {
         navigateToMarketplaceTab('seller');
       } else {
-        setOnboardingOpen(true);
+        setStoreSetupNewMode(false);
+        setStoreSetupTargetSlug(null);
+        navigateToMarketplaceTab('store-setup', { storeSetupNew: false });
       }
     }
   };
@@ -956,33 +1008,51 @@ export default function App() {
     refreshPublicStores().catch(() => {});
   };
 
-  const handleSellerCreated = (
+  const handleStoreSetupSaved = (
     tenant: SellerTenant,
-    starterProduct: Product,
-    updatedToken?: string,
-    updatedUser?: PublicUser
-  ) => {
-    if (updatedToken) {
-      setAuthToken(updatedToken);
+    options?: {
+      product?: Product;
+      token?: string;
+      user?: PublicUser;
+      published?: boolean;
     }
-    if (updatedUser) {
-      setCurrentUser(updatedUser);
+  ) => {
+    if (options?.token) {
+      setAuthToken(options.token);
+      adaptiveAuthStorage.setItem(AUTH_TOKEN_STORAGE_KEY, options.token);
+    }
+    if (options?.user) {
+      setCurrentUser(options.user);
       if (getRememberMePreference()) {
-        saveRememberedUser(updatedUser);
+        saveRememberedUser(options.user);
       }
     }
     setTenants((prev) => {
       const exists = prev.some((t) => t.id === tenant.id);
       return exists ? prev.map((t) => (t.id === tenant.id ? tenant : t)) : [tenant, ...prev];
     });
-    setProducts((prev) => {
-      const exists = prev.some((p) => p.id === starterProduct.id);
-      return exists ? prev : [starterProduct, ...prev];
-    });
+    if (options?.product) {
+      const createdProduct = options.product;
+      setProducts((prev) => {
+        const exists = prev.some((p) => p.id === createdProduct.id);
+        return exists ? prev : [createdProduct, ...prev];
+      });
+    } else {
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.sellerId === tenant.id
+            ? { ...p, sellerSlug: tenant.slug, sellerName: tenant.name }
+            : p
+        )
+      );
+    }
     setSelectedSellerSlug(tenant.slug);
+    setStoreSetupTargetSlug(tenant.slug);
+    setStoreSetupNewMode(false);
     setPendingSetupStoreIntent(false);
-    refreshPublicStores().catch(() => {});
-    navigateToSellerDashboard(tenant.slug);
+    if (options?.published) {
+      refreshPublicStores().catch(() => {});
+    }
   };
 
   const handleProductCreated = (product: Product) => {
@@ -1043,43 +1113,36 @@ export default function App() {
   return (
     <div className="min-h-screen bg-white">
       {viewContext === 'storefront' && activeStoreTenant ? (
-        <>
-          {/* Slim Tenant Context Strip above Independent Storefront */}
-          <div className="border-b border-slate-800 bg-slate-900 px-4 py-2 text-xs text-slate-200">
-            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => navigateToMarketplaceTab('home')}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-[#B91C2B] px-2.5 py-1 font-medium text-white hover:bg-[#991522] whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                  <img
-                    src="/kinamall-symbol.png"
-                    alt=""
-                    aria-hidden="true"
-                    className="h-4 w-4 rounded-xs object-contain"
-                  />
-                  KinaMall Marketplace
-                </button>
-                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-slate-300">
-                  <Globe className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                  {activeStoreTenant.slug}.kinamall.com
+        <div>
+          {/* Slim Tenant Context Strip */}
+          <div className="bg-slate-900 px-4 py-2 text-xs text-slate-200 sm:px-6">
+            <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => navigateToMarketplaceTab('home')}
+                className="inline-flex items-center gap-1.5 font-medium text-white hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>KinaMall Marketplace</span>
+              </button>
+
+              <div className="hidden sm:flex items-center gap-2 font-mono text-[11px] text-slate-300">
+                <Globe className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                <span>
                   {activeStoreTenant.customDomain.domain &&
                   activeStoreTenant.customDomain.status === 'verified'
-                    ? ` · ${activeStoreTenant.customDomain.domain}`
-                    : ''}
-                  <span className="hidden sm:inline text-slate-500">({resolvedVia})</span>
+                    ? activeStoreTenant.customDomain.domain
+                    : `${activeStoreTenant.slug}.kinamall.com`}
                 </span>
               </div>
 
               <button
                 type="button"
                 onClick={() => navigateToBuilder(activeStoreTenant.slug)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 px-2.5 py-1 font-medium text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-md bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Paintbrush className="h-3.5 w-3.5" aria-hidden="true" />
-                Customize in Store Builder
+                <Paintbrush className="h-3 w-3" aria-hidden="true" />
+                <span>Customize in Store Builder</span>
               </button>
             </div>
           </div>
@@ -1096,10 +1159,9 @@ export default function App() {
             }}
             onAddToCart={handleAddToCart}
             onOpenCart={() => setCartOpen(true)}
-            onBackToMarketplace={() => navigateToMarketplaceTab('home')}
             onOpenStudio={() => navigateToBuilder(activeStoreTenant.slug)}
           />
-        </>
+        </div>
       ) : (
         <>
           <MarketplaceHeader
@@ -1162,7 +1224,7 @@ export default function App() {
                 onNavigateTab={navigateToMarketplaceTab}
                 onVisitStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
                 onOpenStudio={navigateToBuilder}
-                onOpenOnboarding={openSellerOnboardingFlow}
+                onOpenOnboarding={() => navigateToStoreSetup()}
                 onAddToCart={handleAddToCart}
                 onToggleSaveProduct={handleToggleSaveProduct}
                 onTrackEngagement={handleTrackEngagement}
@@ -1199,7 +1261,8 @@ export default function App() {
                 onToggleSaveProduct={handleToggleSaveProduct}
                 onNavigateTab={navigateToMarketplaceTab}
                 onEditProfile={() => navigateToMarketplaceTab('edit-profile')}
-                onSetupStore={openSellerOnboardingFlow}
+                onSetupStore={(startNew) => navigateToStoreSetup({ newStore: Boolean(startNew) })}
+                onOpenStoreSetup={(slug) => navigateToStoreSetup({ storeSlug: slug })}
                 onOpenSellerStore={navigateToSellerDashboard}
                 onVisitStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
               />
@@ -1250,7 +1313,24 @@ export default function App() {
                 }}
                 onOpenStoreBuilder={navigateToBuilder}
                 onOpenStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
-                onOpenOnboarding={openSellerOnboardingFlow}
+                onOpenStoreSetup={(slug) => navigateToStoreSetup({ storeSlug: slug })}
+                onOpenOnboarding={() => navigateToStoreSetup({ newStore: true })}
+              />
+            )}
+
+            {activeTab === 'store-setup' && (
+              <StoreSetupPage
+                currentUser={currentUser}
+                authToken={authToken}
+                tenants={tenants}
+                requestedStoreSlug={storeSetupTargetSlug}
+                startNewMode={storeSetupNewMode}
+                onStoreSaved={handleStoreSetupSaved}
+                onSelectStoreForSetup={(opts) => navigateToStoreSetup(opts)}
+                onRequireAuth={(mode) => navigateToAuthMode(mode, true)}
+                onOpenSellerDashboard={navigateToSellerDashboard}
+                onVisitStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
+                onBackToMarketplace={() => navigateToMarketplaceTab('home')}
               />
             )}
 
@@ -1267,7 +1347,7 @@ export default function App() {
                 onProductCreated={handleProductCreated}
                 onOpenStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
                 onOpenSellerDashboard={navigateToSellerDashboard}
-                onOpenOnboarding={openSellerOnboardingFlow}
+                onOpenOnboarding={() => navigateToStoreSetup({ newStore: true })}
                 onAddToCart={handleAddToCart}
                 onOpenCart={() => setCartOpen(true)}
                 cartCount={cartCount}
@@ -1309,13 +1389,6 @@ export default function App() {
         onRemoveItem={handleRemoveItem}
         onClearCart={() => setCart([])}
         onOrderPlaced={handleOrderPlaced}
-      />
-
-      <SellerOnboardingModal
-        isOpen={onboardingOpen}
-        authToken={authToken}
-        onClose={() => setOnboardingOpen(false)}
-        onSellerCreated={handleSellerCreated}
       />
 
       <OfflineIndicator />

@@ -419,16 +419,16 @@ export function createStandardConfig(sellerName: string, tagline: string): Store
     productLayout: preset.defaultProductLayout,
     sections: [
       { key: 'hero', title: 'Hero Showcase', visible: true },
-      { key: 'featured_products', title: 'Product Catalogue', visible: true },
-      { key: 'category_spotlight', title: 'Shop by Category', visible: true },
-      { key: 'brand_story', title: 'Our Craft & Standards', visible: true },
-      { key: 'business_info', title: 'Business & Fulfillment Info', visible: true },
+      { key: 'featured_products', title: 'Featured Products', visible: true },
+      { key: 'category_spotlight', title: 'Category Spotlight', visible: true },
+      { key: 'brand_story', title: 'Brand Story', visible: true },
+      { key: 'business_info', title: 'Business Info & Fulfillment', visible: true },
     ],
     navigation: [
       { id: 'nav-catalog', label: 'Catalogue', target: '#catalogue', visible: true },
       { id: 'nav-categories', label: 'Categories', target: '#categories', visible: true },
-      { id: 'nav-story', label: 'About', target: '#story', visible: true },
-      { id: 'nav-info', label: 'Store Info', target: '#business-info', visible: true },
+      { id: 'nav-story', label: 'Story', target: '#story', visible: true },
+      { id: 'nav-about', label: 'About', target: '/page/about', visible: true },
     ],
     contentPages: [
       {
