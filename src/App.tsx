@@ -1178,7 +1178,9 @@ export default function App() {
                 orders={orders}
                 tenants={tenants}
                 avatarUrl={
-                  currentUser ? extendedProfilesByUserId[currentUser.id]?.avatarUrl ?? null : null
+                  currentUser
+                    ? currentUser.avatarUrl ?? extendedProfilesByUserId[currentUser.id]?.avatarUrl ?? null
+                    : null
                 }
                 initialAuthMode={preferredAuthMode}
                 authModeRequestKey={authModeRequestKey}

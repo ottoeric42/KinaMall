@@ -1599,7 +1599,16 @@
       "savedProductIds": [],
       "status": "active",
       "createdAt": "2026-12-13T01:44:42.439Z",
-      "sellerSlug": "test-multi-one-1797126282331"
+      "sellerSlug": "test-multi-one-1797126282331",
+      "whatsappNumber": "+675 7123 4491",
+      "preferredContactMethod": "email",
+      "notifications": {
+        "orderAndDispatchUpdates": true,
+        "sellerAndStoreAlerts": false,
+        "marketplacePromotions": true
+      },
+      "avatarUrl": null,
+      "deliveryAddresses": []
     },
     {
       "id": "usr-test-b-1797126282331",

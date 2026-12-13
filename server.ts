@@ -27,12 +27,20 @@ import {
 import type { KinaMallDatabase, StoredUserRecord } from './server/seedData.ts';
 import {
   activateSellerProfileById,
+  createAddressForUser,
+  deleteAddressForUser,
   findProfileByEmail,
   findProfileById,
   isUuid,
+  listAddressesForUser,
   listProfilesForAdmin,
+  MAX_AVATAR_BYTES,
+  removeCustomerAvatar,
+  setDefaultAddressForUser,
+  updateAddressForUser,
   updateCustomerProfileById,
   updateProfileStatusByAdmin,
+  uploadCustomerAvatar,
   upsertCustomerProfile,
 } from './server/profilesDb.ts';
 import { getDb, getFallbackReason, getPersistenceMode, updateDb } from './server/storeDb.ts';
@@ -45,6 +53,11 @@ import {
   sortProductsByMode,
 } from './src/lib/discovery.ts';
 import { queryPublicDiscoverStores, queryPublicGlobalSearch } from './server/publicDiscovery.ts';
+import type {
+  ContactMethodPreference,
+  DeliveryAddressEntry,
+  NotificationPreferences,
+} from './src/types/profile.ts';
 import type {
   DiscoverySortMode,
   MarketplaceCategory,
@@ -118,12 +131,134 @@ function asyncRoute(
   };
 }
 
+function normalizeNotificationsInput(
+  raw: unknown,
+  fallbackRole: PublicUser['role']
+): NotificationPreferences | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  return {
+    orderAndDispatchUpdates:
+      typeof obj.orderAndDispatchUpdates === 'boolean' ? obj.orderAndDispatchUpdates : true,
+    sellerAndStoreAlerts:
+      typeof obj.sellerAndStoreAlerts === 'boolean'
+        ? obj.sellerAndStoreAlerts
+        : fallbackRole === 'seller',
+    marketplacePromotions:
+      typeof obj.marketplacePromotions === 'boolean' ? obj.marketplacePromotions : false,
+  };
+}
+
+function validateAvatarDataUrl(raw: unknown): {
+  ok: true;
+  buffer: Buffer;
+  mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+  dataUrl: string;
+} | {
+  ok: false;
+  error: string;
+} {
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'Image data is required.' };
+  }
+  const match = raw.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) {
+    return { ok: false, error: 'Only PNG, JPG, and WebP base64 image uploads are allowed.' };
+  }
+  const mimeType = match[1] as 'image/png' | 'image/jpeg' | 'image/webp';
+  const buffer = Buffer.from(match[2], 'base64');
+  if (buffer.length === 0 || buffer.length > MAX_AVATAR_BYTES) {
+    return { ok: false, error: 'Profile picture must be 2 MB or smaller.' };
+  }
+
+  // Verify magic bytes match claimed MIME type
+  const isPng =
+    buffer.length >= 8 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47;
+  const isJpeg =
+    buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  const isWebp =
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+
+  if (
+    (mimeType === 'image/png' && !isPng) ||
+    (mimeType === 'image/jpeg' && !isJpeg) ||
+    (mimeType === 'image/webp' && !isWebp)
+  ) {
+    return { ok: false, error: 'Selected file does not match a valid PNG, JPG, or WebP image.' };
+  }
+
+  return { ok: true, buffer, mimeType, dataUrl: raw };
+}
+
+function validateDeliveryAddressInput(raw: unknown): {
+  ok: true;
+  value: Omit<DeliveryAddressEntry, 'id'>;
+} | {
+  ok: false;
+  error: string;
+} {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, error: 'Delivery address payload is required.' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const recipientName = sanitizeText(obj.recipientName, 100);
+  const contactPhone = sanitizeText(obj.contactPhone, 24);
+  const province = sanitizeText(obj.province, 80);
+  const townCity = sanitizeText(obj.townCity, 80);
+  const streetAddress = sanitizeText(obj.streetAddress, 200);
+  const deliveryInstructions = sanitizeText(obj.deliveryInstructions, 400);
+  const isDefault = Boolean(obj.isDefault);
+
+  if (recipientName.length < 2) {
+    return { ok: false, error: 'Recipient full name must be at least 2 characters.' };
+  }
+  if (!isValidWhatsAppPhone(contactPhone)) {
+    return { ok: false, error: 'Enter a valid PNG contact phone number (e.g. +675 7123 4490).' };
+  }
+  if (province.length < 2) {
+    return { ok: false, error: 'Please select a PNG province.' };
+  }
+  if (townCity.length < 2) {
+    return { ok: false, error: 'Please enter or select a town or city.' };
+  }
+  if (streetAddress.length < 4) {
+    return { ok: false, error: 'Village, suburb, or street address must be at least 4 characters.' };
+  }
+
+  return {
+    ok: true,
+    value: {
+      recipientName,
+      contactPhone,
+      province,
+      townCity,
+      streetAddress,
+      deliveryInstructions,
+      isDefault,
+    },
+  };
+}
+
 function toPublicUser(u: StoredUserRecord): PublicUser {
   return {
     id: u.id,
     fullName: u.fullName,
     email: u.email,
     phone: u.phone,
+    whatsappNumber: u.whatsappNumber ?? u.phone,
+    avatarUrl: u.avatarUrl ?? null,
+    preferredContactMethod: u.preferredContactMethod ?? 'whatsapp',
+    notifications: u.notifications ?? {
+      orderAndDispatchUpdates: true,
+      sellerAndStoreAlerts: u.role === 'seller',
+      marketplacePromotions: false,
+    },
     role: u.role,
     sellerSlug: u.sellerSlug,
     defaultAddress: u.defaultAddress,
@@ -403,7 +538,15 @@ const requireSellerAccess = asyncRoute(async (req, res, next) => {
 export function createApiApp(): express.Express {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '1mb' }));
+  const defaultJsonParser = express.json({ limit: '1mb' });
+  const avatarJsonParser = express.json({ limit: '4mb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/customer/profile/avatar' && req.method === 'POST') {
+      avatarJsonParser(req, res, next);
+    } else {
+      defaultJsonParser(req, res, next);
+    }
+  });
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -978,37 +1121,122 @@ export function createApiApp(): express.Express {
   // CUSTOMER ACCOUNT ROUTES
   // ===========================================================================
 
+  app.get(
+    '/api/customer/profile',
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      const db = await getDb();
+      if (req.auth?.userId && isUuid(req.auth.userId)) {
+        const [{ profile }, addressesResult] = await Promise.all([
+          findProfileById(req.auth.userId),
+          listAddressesForUser(req.auth.userId),
+        ]);
+        if (profile) {
+          const base =
+            req.auth.role === 'admin' && profile.role !== 'admin'
+              ? { ...profile, role: 'admin' as const }
+              : profile;
+          res.json({
+            user: reconcileUserSellerOwnership(base, db.tenants),
+            addresses: addressesResult.addresses,
+            addressesTableMissing: addressesResult.tableMissing,
+          });
+          return;
+        }
+      }
+
+      const user = db.users.find((u) => u.id === req.auth?.userId);
+      if (!user) {
+        res.status(404).json({ error: 'Customer profile not found.' });
+        return;
+      }
+      res.json({
+        user: reconcileUserSellerOwnership(toPublicUser(user), db.tenants),
+        addresses: user.deliveryAddresses || [],
+        addressesTableMissing: false,
+      });
+    })
+  );
+
   app.patch(
     '/api/customer/profile',
     requireAuth,
     asyncRoute(async (req, res) => {
-      const fullName = sanitizeText(req.body?.fullName, 70);
-      const phone = sanitizeText(req.body?.phone, 32);
+      const hasFullName = req.body?.fullName !== undefined;
+      const fullName = hasFullName ? sanitizeText(req.body?.fullName, 100) : '';
+      if (hasFullName && fullName.length < 2) {
+        res.status(400).json({ error: 'Full name must be at least 2 characters.' });
+        return;
+      }
+
+      const hasPhone = req.body?.phone !== undefined;
+      const phone = hasPhone ? sanitizeText(req.body?.phone, 24) : '';
+      if (hasPhone && phone && !isValidWhatsAppPhone(phone)) {
+        res.status(400).json({ error: 'Enter a valid PNG phone number (e.g. +675 7123 4490).' });
+        return;
+      }
+
+      const hasWhatsapp = req.body?.whatsappNumber !== undefined;
+      const whatsappNumber = hasWhatsapp ? sanitizeText(req.body?.whatsappNumber, 24) : '';
+      if (hasWhatsapp && whatsappNumber && !isValidWhatsAppPhone(whatsappNumber)) {
+        res.status(400).json({ error: 'Enter a valid PNG WhatsApp number or leave blank.' });
+        return;
+      }
+
+      let preferredContactMethod: ContactMethodPreference | undefined;
+      if (req.body?.preferredContactMethod !== undefined) {
+        const rawMethod = req.body.preferredContactMethod;
+        if (rawMethod !== 'whatsapp' && rawMethod !== 'phone' && rawMethod !== 'email') {
+          res.status(400).json({ error: 'Invalid preferred contact method.' });
+          return;
+        }
+        preferredContactMethod = rawMethod;
+      }
+
+      const notifications = normalizeNotificationsInput(
+        req.body?.notifications,
+        req.auth?.role || 'customer'
+      );
+
       const addr = req.body?.defaultAddress as Partial<PublicUser['defaultAddress']> | undefined;
 
-      // Never allow role or status updates via customer profile endpoint
+      // Never allow email, role, or status updates via customer profile endpoint
       if (req.auth?.userId && isUuid(req.auth.userId)) {
         const existing = await findProfileById(req.auth.userId);
         if (existing.profile) {
           const nextAddr: PublicUser['defaultAddress'] | undefined =
             addr && typeof addr === 'object'
               ? {
-                  address: sanitizeText(addr.address, 140, existing.profile.defaultAddress.address),
-                  city: sanitizeText(addr.city, 60, existing.profile.defaultAddress.city),
-                  province: sanitizeText(addr.province, 60, existing.profile.defaultAddress.province),
+                  address:
+                    typeof addr.address === 'string'
+                      ? addr.address.replace(/[<>]/g, '').trim().slice(0, 140)
+                      : existing.profile.defaultAddress.address,
+                  city: sanitizeText(addr.city, 80, existing.profile.defaultAddress.city),
+                  province: sanitizeText(addr.province, 80, existing.profile.defaultAddress.province),
                   postalCode: sanitizeText(addr.postalCode, 20, existing.profile.defaultAddress.postalCode),
                 }
               : undefined;
-          const updatedProfile = await updateCustomerProfileById(req.auth.userId, {
-            fullName: fullName || undefined,
-            phone: phone || undefined,
-            defaultAddress: nextAddr,
-          });
+
+          const { user: updatedProfile, schemaUpgradeRequired } = await updateCustomerProfileById(
+            req.auth.userId,
+            {
+              fullName: hasFullName ? fullName : undefined,
+              phone: hasPhone ? phone : undefined,
+              whatsappNumber: hasWhatsapp ? whatsappNumber : undefined,
+              defaultAddress: nextAddr,
+              preferredContactMethod,
+              notifications,
+            }
+          );
           if (!updatedProfile) {
             res.status(404).json({ error: 'Customer profile not found.' });
             return;
           }
-          res.json({ user: updatedProfile });
+          const db = await getDb();
+          res.json({
+            user: reconcileUserSellerOwnership(updatedProfile, db.tenants),
+            schemaUpgradeRequired,
+          });
           return;
         }
       }
@@ -1017,13 +1245,19 @@ export function createApiApp(): express.Express {
       await updateDb((draft) => {
         const user = draft.users.find((u) => u.id === req.auth?.userId);
         if (!user) return;
-        if (fullName) user.fullName = fullName;
-        if (phone) user.phone = phone;
+        if (hasFullName && fullName) user.fullName = fullName;
+        if (hasPhone) user.phone = phone;
+        if (hasWhatsapp) user.whatsappNumber = whatsappNumber;
+        if (preferredContactMethod) user.preferredContactMethod = preferredContactMethod;
+        if (notifications) user.notifications = notifications;
         if (addr && typeof addr === 'object') {
           user.defaultAddress = {
-            address: sanitizeText(addr.address, 140, user.defaultAddress.address),
-            city: sanitizeText(addr.city, 60, user.defaultAddress.city),
-            province: sanitizeText(addr.province, 60, user.defaultAddress.province),
+            address:
+              typeof addr.address === 'string'
+                ? addr.address.replace(/[<>]/g, '').trim().slice(0, 140)
+                : user.defaultAddress.address,
+            city: sanitizeText(addr.city, 80, user.defaultAddress.city),
+            province: sanitizeText(addr.province, 80, user.defaultAddress.province),
             postalCode: sanitizeText(addr.postalCode, 20, user.defaultAddress.postalCode),
           };
         }
@@ -1034,7 +1268,321 @@ export function createApiApp(): express.Express {
         res.status(404).json({ error: 'Customer profile not found.' });
         return;
       }
-      res.json({ user: updated });
+      res.json({ user: updated, schemaUpgradeRequired: false });
+    })
+  );
+
+  app.post(
+    '/api/customer/profile/avatar',
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      const validated = validateAvatarDataUrl(req.body?.dataUrl);
+      if (validated.ok === false) {
+        res.status(400).json({ error: validated.error });
+        return;
+      }
+
+      if (req.auth?.userId && isUuid(req.auth.userId)) {
+        const existing = await findProfileById(req.auth.userId);
+        if (existing.profile) {
+          const uploaded = await uploadCustomerAvatar(
+            req.auth.userId,
+            validated.buffer,
+            validated.mimeType
+          );
+          const db = await getDb();
+          const hydratedUser = uploaded.user
+            ? reconcileUserSellerOwnership(uploaded.user, db.tenants)
+            : { ...existing.profile, avatarUrl: uploaded.avatarUrl };
+          res.json({
+            avatarPath: uploaded.avatarPath,
+            avatarUrl: uploaded.avatarUrl,
+            user: hydratedUser,
+            schemaUpgradeRequired: uploaded.schemaUpgradeRequired,
+          });
+          return;
+        }
+      }
+
+      let updated: PublicUser | null = null;
+      await updateDb((draft) => {
+        const user = draft.users.find((u) => u.id === req.auth?.userId);
+        if (!user) return;
+        user.avatarUrl = validated.dataUrl;
+        updated = toPublicUser(user);
+      });
+      if (!updated) {
+        res.status(404).json({ error: 'Customer profile not found.' });
+        return;
+      }
+      res.json({
+        avatarPath: null,
+        avatarUrl: validated.dataUrl,
+        user: updated,
+        schemaUpgradeRequired: false,
+      });
+    })
+  );
+
+  app.delete(
+    '/api/customer/profile/avatar',
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      if (req.auth?.userId && isUuid(req.auth.userId)) {
+        const existing = await findProfileById(req.auth.userId);
+        if (existing.profile) {
+          const { user, schemaUpgradeRequired } = await removeCustomerAvatar(req.auth.userId);
+          const db = await getDb();
+          res.json({
+            user: user
+              ? reconcileUserSellerOwnership({ ...user, avatarUrl: null }, db.tenants)
+              : { ...existing.profile, avatarUrl: null },
+            schemaUpgradeRequired,
+          });
+          return;
+        }
+      }
+
+      let updated: PublicUser | null = null;
+      await updateDb((draft) => {
+        const user = draft.users.find((u) => u.id === req.auth?.userId);
+        if (!user) return;
+        user.avatarUrl = null;
+        updated = toPublicUser(user);
+      });
+      if (!updated) {
+        res.status(404).json({ error: 'Customer profile not found.' });
+        return;
+      }
+      res.json({ user: updated, schemaUpgradeRequired: false });
+    })
+  );
+
+  app.get(
+    '/api/customer/addresses',
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      if (req.auth?.userId && isUuid(req.auth.userId)) {
+        const result = await listAddressesForUser(req.auth.userId);
+        res.json({
+          addresses: result.addresses,
+          tableMissing: result.tableMissing,
+        });
+        return;
+      }
+
+      const db = await getDb();
+      const user = db.users.find((u) => u.id === req.auth?.userId);
+      if (!user) {
+        res.status(404).json({ error: 'Customer account not found.' });
+        return;
+      }
+      res.json({ addresses: user.deliveryAddresses || [], tableMissing: false });
+    })
+  );
+
+  app.post(
+    '/api/customer/addresses',
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      const validated = validateDeliveryAddressInput(req.body);
+      if (validated.ok === false) {
+        res.status(400).json({ error: validated.error });
+        return;
+      }
+
+      if (req.auth?.userId && isUuid(req.auth.userId)) {
+        const result = await createAddressForUser(req.auth.userId, validated.value);
+        if (result.tableMissing) {
+          res.status(503).json({
+            error:
+              'Delivery addresses table is not yet initialized. Apply supabase/migrations/008_edit_profile_and_addresses.sql in Supabase SQL Editor.',
+            code: 'ADDRESSES_TABLE_MISSING',
+          });
+          return;
+        }
+        res.status(201).json({ address: result.address, addresses: result.addresses });
+        return;
+      }
+
+      let created: DeliveryAddressEntry | null = null;
+      let list: DeliveryAddressEntry[] = [];
+      await updateDb((draft) => {
+        const user = draft.users.find((u) => u.id === req.auth?.userId);
+        if (!user) return;
+        const current = user.deliveryAddresses || [];
+        const shouldBeDefault = validated.value.isDefault || current.length === 0;
+        created = {
+          id: `addr-${Date.now().toString(36)}`,
+          ...validated.value,
+          isDefault: shouldBeDefault,
+        };
+        const updated = shouldBeDefault
+          ? current.map((a) => ({ ...a, isDefault: false }))
+          : current;
+        user.deliveryAddresses = [created, ...updated];
+        list = user.deliveryAddresses;
+      });
+      if (!created) {
+        res.status(404).json({ error: 'Customer account not found.' });
+        return;
+      }
+      res.status(201).json({ address: created, addresses: list });
+    })
+  );
+
+  app.patch(
+    '/api/customer/addresses/:addressId',
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      const validated = validateDeliveryAddressInput(req.body);
+      if (validated.ok === false) {
+        res.status(400).json({ error: validated.error });
+        return;
+      }
+
+      if (req.auth?.userId && isUuid(req.auth.userId)) {
+        const result = await updateAddressForUser(
+          req.auth.userId,
+          req.params.addressId,
+          validated.value
+        );
+        if (result.tableMissing) {
+          res.status(503).json({
+            error:
+              'Delivery addresses table is not yet initialized. Apply supabase/migrations/008_edit_profile_and_addresses.sql in Supabase SQL Editor.',
+            code: 'ADDRESSES_TABLE_MISSING',
+          });
+          return;
+        }
+        if (!result.address) {
+          res.status(404).json({ error: 'Delivery address not found.' });
+          return;
+        }
+        res.json({ address: result.address, addresses: result.addresses });
+        return;
+      }
+
+      let updatedEntry: DeliveryAddressEntry | null = null;
+      let list: DeliveryAddressEntry[] = [];
+      await updateDb((draft) => {
+        const user = draft.users.find((u) => u.id === req.auth?.userId);
+        if (!user) return;
+        const current = user.deliveryAddresses || [];
+        const idx = current.findIndex((a) => a.id === req.params.addressId);
+        if (idx < 0) return;
+        const nextEntry: DeliveryAddressEntry = {
+          id: req.params.addressId,
+          ...validated.value,
+        };
+        let nextList = current.map((a) =>
+          a.id === req.params.addressId
+            ? nextEntry
+            : nextEntry.isDefault
+              ? { ...a, isDefault: false }
+              : a
+        );
+        if (nextList.length > 0 && !nextList.some((a) => a.isDefault)) {
+          nextList = nextList.map((a, i) => ({ ...a, isDefault: i === 0 }));
+        }
+        user.deliveryAddresses = nextList;
+        updatedEntry = nextList.find((a) => a.id === req.params.addressId) || nextEntry;
+        list = nextList;
+      });
+      if (!updatedEntry) {
+        res.status(404).json({ error: 'Delivery address not found.' });
+        return;
+      }
+      res.json({ address: updatedEntry, addresses: list });
+    })
+  );
+
+  app.post(
+    '/api/customer/addresses/:addressId/default',
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      if (req.auth?.userId && isUuid(req.auth.userId)) {
+        const result = await setDefaultAddressForUser(req.auth.userId, req.params.addressId);
+        if (result.tableMissing) {
+          res.status(503).json({
+            error:
+              'Delivery addresses table is not yet initialized. Apply supabase/migrations/008_edit_profile_and_addresses.sql in Supabase SQL Editor.',
+            code: 'ADDRESSES_TABLE_MISSING',
+          });
+          return;
+        }
+        if (!result.updated) {
+          res.status(404).json({ error: 'Delivery address not found.' });
+          return;
+        }
+        res.json({ address: result.updated, addresses: result.addresses });
+        return;
+      }
+
+      let updatedEntry: DeliveryAddressEntry | null = null;
+      let list: DeliveryAddressEntry[] = [];
+      await updateDb((draft) => {
+        const user = draft.users.find((u) => u.id === req.auth?.userId);
+        if (!user) return;
+        const current = user.deliveryAddresses || [];
+        if (!current.some((a) => a.id === req.params.addressId)) return;
+        user.deliveryAddresses = current.map((a) => ({
+          ...a,
+          isDefault: a.id === req.params.addressId,
+        }));
+        updatedEntry = user.deliveryAddresses.find((a) => a.id === req.params.addressId) || null;
+        list = user.deliveryAddresses;
+      });
+      if (!updatedEntry) {
+        res.status(404).json({ error: 'Delivery address not found.' });
+        return;
+      }
+      res.json({ address: updatedEntry, addresses: list });
+    })
+  );
+
+  app.delete(
+    '/api/customer/addresses/:addressId',
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      if (req.auth?.userId && isUuid(req.auth.userId)) {
+        const result = await deleteAddressForUser(req.auth.userId, req.params.addressId);
+        if (result.tableMissing) {
+          res.status(503).json({
+            error:
+              'Delivery addresses table is not yet initialized. Apply supabase/migrations/008_edit_profile_and_addresses.sql in Supabase SQL Editor.',
+            code: 'ADDRESSES_TABLE_MISSING',
+          });
+          return;
+        }
+        if (!result.deleted) {
+          res.status(404).json({ error: 'Delivery address not found.' });
+          return;
+        }
+        res.json({ deleted: true, addresses: result.addresses });
+        return;
+      }
+
+      let deleted = false;
+      let list: DeliveryAddressEntry[] = [];
+      await updateDb((draft) => {
+        const user = draft.users.find((u) => u.id === req.auth?.userId);
+        if (!user) return;
+        const current = user.deliveryAddresses || [];
+        const remaining = current.filter((a) => a.id !== req.params.addressId);
+        if (remaining.length === current.length) return;
+        deleted = true;
+        user.deliveryAddresses =
+          remaining.length > 0 && !remaining.some((a) => a.isDefault)
+            ? remaining.map((a, i) => ({ ...a, isDefault: i === 0 }))
+            : remaining;
+        list = user.deliveryAddresses;
+      });
+      if (!deleted) {
+        res.status(404).json({ error: 'Delivery address not found.' });
+        return;
+      }
+      res.json({ deleted: true, addresses: list });
     })
   );
 
@@ -1067,7 +1615,7 @@ export function createApiApp(): express.Express {
           const nextSaved = profile.savedProductIds.includes(req.params.productId)
             ? profile.savedProductIds
             : [req.params.productId, ...profile.savedProductIds];
-          const updatedProfile = await updateCustomerProfileById(req.auth.userId, {
+          const { user: updatedProfile } = await updateCustomerProfileById(req.auth.userId, {
             savedProductIds: nextSaved,
           });
           if (updatedProfile) {
@@ -1102,7 +1650,7 @@ export function createApiApp(): express.Express {
         const { profile } = await findProfileById(req.auth.userId);
         if (profile) {
           const nextSaved = profile.savedProductIds.filter((id) => id !== req.params.productId);
-          const updatedProfile = await updateCustomerProfileById(req.auth.userId, {
+          const { user: updatedProfile } = await updateCustomerProfileById(req.auth.userId, {
             savedProductIds: nextSaved,
           });
           if (updatedProfile) {

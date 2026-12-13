@@ -236,6 +236,14 @@ export interface PublicUser {
   fullName: string;
   email: string;
   phone: string;
+  whatsappNumber?: string;
+  avatarUrl?: string | null;
+  preferredContactMethod?: 'whatsapp' | 'phone' | 'email';
+  notifications?: {
+    orderAndDispatchUpdates: boolean;
+    sellerAndStoreAlerts: boolean;
+    marketplacePromotions: boolean;
+  };
   role: UserRole;
   sellerSlug?: string;
   defaultAddress: {

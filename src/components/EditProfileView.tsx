@@ -69,52 +69,27 @@ interface FormSnapshot {
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const ALLOWED_AVATAR_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
-function buildInitialAddresses(
-  user: PublicUser,
-  extended: ExtendedProfileState | null
-): DeliveryAddressEntry[] {
-  if (extended && Array.isArray(extended.deliveryAddresses)) {
-    return extended.deliveryAddresses;
-  }
-  const hasAddressData =
-    Boolean(user.defaultAddress.address.trim()) ||
-    Boolean(user.defaultAddress.city.trim()) ||
-    Boolean(user.defaultAddress.province.trim());
-  if (!hasAddressData) return [];
-
-  return [
-    {
-      id: `addr-primary-${user.id}`,
-      recipientName: user.fullName,
-      contactPhone: user.phone,
-      province: normalizePngProvince(user.defaultAddress.province) || 'National Capital District',
-      townCity: user.defaultAddress.city || 'Port Moresby',
-      streetAddress: user.defaultAddress.address || '',
-      deliveryInstructions: '',
-      isDefault: true,
-    },
-  ];
-}
-
 function buildInitialSnapshot(
   user: PublicUser,
-  extended: ExtendedProfileState | null
+  extended: ExtendedProfileState | null,
+  addresses: DeliveryAddressEntry[]
 ): FormSnapshot {
   return {
-    avatarUrl: extended?.avatarUrl ?? null,
+    avatarUrl: extended?.avatarUrl ?? user.avatarUrl ?? null,
     fullName: user.fullName || '',
     phone: user.phone || '',
-    whatsappNumber: extended?.whatsappNumber ?? user.phone ?? '',
+    whatsappNumber: extended?.whatsappNumber ?? user.whatsappNumber ?? user.phone ?? '',
     province: normalizePngProvince(user.defaultAddress.province),
     townCity: (user.defaultAddress.city || '').trim(),
     streetAddress: (user.defaultAddress.address || '').trim(),
-    preferredContactMethod: extended?.preferredContactMethod ?? 'whatsapp',
-    notifications: extended?.notifications ?? {
+    preferredContactMethod:
+      extended?.preferredContactMethod ?? user.preferredContactMethod ?? 'whatsapp',
+    notifications: extended?.notifications ?? user.notifications ?? {
       orderAndDispatchUpdates: true,
       sellerAndStoreAlerts: user.role === 'seller',
       marketplacePromotions: false,
     },
-    deliveryAddresses: buildInitialAddresses(user, extended),
+    deliveryAddresses: addresses,
   };
 }
 
@@ -139,10 +114,18 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [serverAddresses, setServerAddresses] = useState<DeliveryAddressEntry[]>(
+    extendedProfile?.deliveryAddresses ?? []
+  );
+  const [addressesLoading, setAddressesLoading] = useState(false);
+  const [addressBusy, setAddressBusy] = useState(false);
+  const [addressActionError, setAddressActionError] = useState<string | null>(null);
+  const [schemaNotice, setSchemaNotice] = useState<string | null>(null);
+
   const initialSnapshot = useMemo(() => {
     if (!currentUser) return null;
-    return buildInitialSnapshot(currentUser, extendedProfile);
-  }, [currentUser, extendedProfile]);
+    return buildInitialSnapshot(currentUser, extendedProfile, serverAddresses);
+  }, [currentUser, extendedProfile, serverAddresses]);
 
   const [avatarUrl, setAvatarUrl] = useState<string | null>(initialSnapshot?.avatarUrl ?? null);
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -207,7 +190,80 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
     setNotifications(initialSnapshot.notifications);
     setFieldErrors({});
     setPhotoError(null);
+    setAddressActionError(null);
   }, [currentUser?.id]);
+
+  // Load persisted profile & delivery addresses from backend/Supabase on mount
+  useEffect(() => {
+    if (!currentUser?.id || !authToken) return;
+    let active = true;
+    setAddressesLoading(true);
+    setAddressActionError(null);
+
+    fetch('/api/customer/profile', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as {
+          user?: PublicUser;
+          addresses?: DeliveryAddressEntry[];
+          addressesTableMissing?: boolean;
+        };
+      })
+      .then((data) => {
+        if (!active || !data) return;
+        const loadedAddresses = Array.isArray(data.addresses) ? data.addresses : [];
+        setServerAddresses(loadedAddresses);
+        setDeliveryAddresses(loadedAddresses);
+        if (data.addressesTableMissing) {
+          setSchemaNotice(
+            'Apply supabase/migrations/008_edit_profile_and_addresses.sql in Supabase SQL Editor to enable multi-address and extended profile storage.'
+          );
+        }
+        if (data.user) {
+          const u = data.user;
+          const syncedProvince = normalizePngProvince(u.defaultAddress.province);
+          const syncedCity = (u.defaultAddress.city || '').trim();
+          const syncedAddress = (u.defaultAddress.address || '').trim();
+          const nextAvatar = u.avatarUrl ?? null;
+          const nextWhatsapp = u.whatsappNumber ?? u.phone ?? '';
+          const nextMethod = u.preferredContactMethod ?? 'whatsapp';
+          const nextNotifications = u.notifications ?? {
+            orderAndDispatchUpdates: true,
+            sellerAndStoreAlerts: u.role === 'seller',
+            marketplacePromotions: false,
+          };
+
+          setAvatarUrl(nextAvatar);
+          setFullName(u.fullName || '');
+          setPhone(u.phone || '');
+          setWhatsappNumber(nextWhatsapp);
+          setProvince(syncedProvince);
+          setTownCity(syncedCity);
+          setStreetAddress(syncedAddress);
+          setPreferredContactMethod(nextMethod);
+          setNotifications(nextNotifications);
+          onProfileSaved(u, {
+            avatarUrl: nextAvatar,
+            whatsappNumber: nextWhatsapp,
+            preferredContactMethod: nextMethod,
+            notifications: nextNotifications,
+            deliveryAddresses: loadedAddresses,
+          });
+        }
+      })
+      .catch(() => {
+        // Keep current state if offline
+      })
+      .finally(() => {
+        if (active) setAddressesLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id, authToken]);
 
   const isDirty = useMemo(() => {
     if (!initialSnapshot) return false;
@@ -390,8 +446,8 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
     });
   };
 
-  const saveAddressDraft = () => {
-    if (!addressDraft) return;
+  const saveAddressDraft = async () => {
+    if (!addressDraft || !authToken) return;
     const errors: Record<string, string> = {};
     if (addressDraft.recipientName.trim().length < 2) {
       errors.recipientName = 'Enter the recipient’s full name.';
@@ -414,64 +470,123 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
       return;
     }
 
-    const entryId = addressDraft.id || `addr-${Date.now()}`;
-    const shouldBeDefault = addressDraft.isDefault || deliveryAddresses.length === 0;
-    const nextEntry: DeliveryAddressEntry = {
-      id: entryId,
-      recipientName: addressDraft.recipientName.trim(),
-      contactPhone: addressDraft.contactPhone.trim(),
-      province: addressDraft.province.trim(),
-      townCity: addressDraft.townCity.trim(),
-      streetAddress: addressDraft.streetAddress.trim(),
-      deliveryInstructions: addressDraft.deliveryInstructions.trim(),
-      isDefault: shouldBeDefault,
-    };
-
-    setDeliveryAddresses((prev) => {
-      const exists = prev.some((item) => item.id === entryId);
-      const updated = exists
-        ? prev.map((item) => (item.id === entryId ? nextEntry : item))
-        : [...prev, nextEntry];
-
-      if (shouldBeDefault) {
-        return updated.map((item) => ({
-          ...item,
-          isDefault: item.id === entryId,
-        }));
-      }
-      if (!updated.some((item) => item.isDefault) && updated.length > 0) {
-        return updated.map((item, idx) => ({ ...item, isDefault: idx === 0 }));
-      }
-      return updated;
-    });
-
-    setAddressDraft(null);
-    setAddressErrors({});
+    setAddressBusy(true);
+    setAddressActionError(null);
     setSaveSuccess(null);
-  };
 
-  const setDefaultAddress = (addressId: string) => {
-    setDeliveryAddresses((prev) =>
-      prev.map((item) => ({
-        ...item,
-        isDefault: item.id === addressId,
-      }))
-    );
-    setSaveSuccess(null);
-  };
+    try {
+      const endpoint = addressDraft.id
+        ? `/api/customer/addresses/${encodeURIComponent(addressDraft.id)}`
+        : '/api/customer/addresses';
+      const method = addressDraft.id ? 'PATCH' : 'POST';
 
-  const deleteAddress = (addressId: string) => {
-    setDeliveryAddresses((prev) => {
-      const remaining = prev.filter((item) => item.id !== addressId);
-      if (remaining.length > 0 && !remaining.some((item) => item.isDefault)) {
-        return remaining.map((item, idx) => ({ ...item, isDefault: idx === 0 }));
+      const res = await fetch(endpoint, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          recipientName: addressDraft.recipientName.trim(),
+          contactPhone: addressDraft.contactPhone.trim(),
+          province: addressDraft.province.trim(),
+          townCity: addressDraft.townCity.trim(),
+          streetAddress: addressDraft.streetAddress.trim(),
+          deliveryInstructions: addressDraft.deliveryInstructions.trim(),
+          isDefault: addressDraft.isDefault || deliveryAddresses.length === 0,
+        }),
+      });
+
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload.error || 'Could not save delivery address.');
       }
-      return remaining;
-    });
-    if (addressDraft?.id === addressId) {
+
+      const nextList = Array.isArray(payload.addresses)
+        ? (payload.addresses as DeliveryAddressEntry[])
+        : [];
+      setServerAddresses(nextList);
+      setDeliveryAddresses(nextList);
       setAddressDraft(null);
+      setAddressErrors({});
+      setSaveSuccess(
+        addressDraft.id
+          ? 'Delivery address updated.'
+          : 'New PNG delivery address added to your account.'
+      );
+    } catch (err) {
+      setAddressActionError(
+        err instanceof Error ? err.message : 'Unable to save delivery address.'
+      );
+    } finally {
+      setAddressBusy(false);
     }
+  };
+
+  const setDefaultAddress = async (addressId: string) => {
+    if (!authToken) return;
+    setAddressBusy(true);
+    setAddressActionError(null);
     setSaveSuccess(null);
+
+    try {
+      const res = await fetch(
+        `/api/customer/addresses/${encodeURIComponent(addressId)}/default`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${authToken}` },
+        }
+      );
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload.error || 'Could not set default delivery address.');
+      }
+      const nextList = Array.isArray(payload.addresses)
+        ? (payload.addresses as DeliveryAddressEntry[])
+        : [];
+      setServerAddresses(nextList);
+      setDeliveryAddresses(nextList);
+      setSaveSuccess('Default delivery address updated.');
+    } catch (err) {
+      setAddressActionError(
+        err instanceof Error ? err.message : 'Unable to set default delivery address.'
+      );
+    } finally {
+      setAddressBusy(false);
+    }
+  };
+
+  const deleteAddress = async (addressId: string) => {
+    if (!authToken) return;
+    setAddressBusy(true);
+    setAddressActionError(null);
+    setSaveSuccess(null);
+
+    try {
+      const res = await fetch(`/api/customer/addresses/${encodeURIComponent(addressId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload.error || 'Could not delete delivery address.');
+      }
+      const nextList = Array.isArray(payload.addresses)
+        ? (payload.addresses as DeliveryAddressEntry[])
+        : [];
+      setServerAddresses(nextList);
+      setDeliveryAddresses(nextList);
+      if (addressDraft?.id === addressId) {
+        setAddressDraft(null);
+      }
+      setSaveSuccess('Delivery address removed.');
+    } catch (err) {
+      setAddressActionError(
+        err instanceof Error ? err.message : 'Unable to delete delivery address.'
+      );
+    } finally {
+      setAddressBusy(false);
+    }
   };
 
   const validateMainForm = (): boolean => {
@@ -500,6 +615,7 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
     e.preventDefault();
     setSaveSuccess(null);
     setSaveError(null);
+    setSchemaNotice(null);
 
     if (addressDraft) {
       setSaveError('Please finish saving or cancel the delivery address form before saving your profile.');
@@ -513,12 +629,43 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
 
     setSaving(true);
     try {
-      const defaultDelivery =
-        deliveryAddresses.find((item) => item.isDefault) || deliveryAddresses[0] || null;
-      const persistedAddress = streetAddress.trim() || defaultDelivery?.streetAddress || '';
-      const persistedCity = townCity.trim() || defaultDelivery?.townCity || 'Port Moresby';
-      const persistedProvince =
-        province.trim() || defaultDelivery?.province || 'National Capital District';
+      let persistedAvatarUrl: string | null = avatarUrl;
+      let avatarUser: PublicUser | null = null;
+      let schemaUpgradeNeeded = false;
+
+      if (avatarUrl && avatarUrl.startsWith('data:image/')) {
+        const avatarRes = await fetch('/api/customer/profile/avatar', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ dataUrl: avatarUrl }),
+        });
+        const avatarPayload = await avatarRes.json();
+        if (!avatarRes.ok) {
+          throw new Error(avatarPayload.error || 'Could not upload profile photo.');
+        }
+        persistedAvatarUrl = avatarPayload.avatarUrl ?? null;
+        avatarUser = avatarPayload.user ?? null;
+        if (avatarPayload.schemaUpgradeRequired) {
+          schemaUpgradeNeeded = true;
+        }
+      } else if (avatarUrl === null && initialSnapshot?.avatarUrl) {
+        const delRes = await fetch('/api/customer/profile/avatar', {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        const delPayload = await delRes.json();
+        if (!delRes.ok) {
+          throw new Error(delPayload.error || 'Could not remove profile photo.');
+        }
+        persistedAvatarUrl = null;
+        avatarUser = delPayload.user ?? null;
+        if (delPayload.schemaUpgradeRequired) {
+          schemaUpgradeNeeded = true;
+        }
+      }
 
       const res = await fetch('/api/customer/profile', {
         method: 'PATCH',
@@ -529,10 +676,13 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
         body: JSON.stringify({
           fullName: fullName.trim(),
           phone: phone.trim(),
+          whatsappNumber: whatsappNumber.trim(),
+          preferredContactMethod,
+          notifications,
           defaultAddress: {
-            address: persistedAddress,
-            city: persistedCity,
-            province: persistedProvince,
+            address: streetAddress.trim(),
+            city: townCity.trim(),
+            province: province.trim(),
             postalCode: currentUser.defaultAddress.postalCode || '121',
           },
         }),
@@ -542,28 +692,50 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
       if (!res.ok) {
         throw new Error(payload.error || 'Could not update profile.');
       }
+      if (payload.schemaUpgradeRequired) {
+        schemaUpgradeNeeded = true;
+      }
 
-      const updatedUser = payload.user as PublicUser;
+      const updatedUser: PublicUser = {
+        ...(payload.user as PublicUser),
+        avatarUrl:
+          persistedAvatarUrl ?? (payload.user as PublicUser).avatarUrl ?? avatarUser?.avatarUrl ?? null,
+        whatsappNumber:
+          (payload.user as PublicUser).whatsappNumber ?? whatsappNumber.trim(),
+        preferredContactMethod:
+          (payload.user as PublicUser).preferredContactMethod ?? preferredContactMethod,
+        notifications: (payload.user as PublicUser).notifications ?? notifications,
+      };
+
       const syncedProvince = normalizePngProvince(updatedUser.defaultAddress.province);
       const syncedCity = (updatedUser.defaultAddress.city || '').trim();
       const syncedAddress = (updatedUser.defaultAddress.address || '').trim();
 
+      setAvatarUrl(updatedUser.avatarUrl ?? null);
       setFullName(updatedUser.fullName || '');
       setPhone(updatedUser.phone || '');
+      setWhatsappNumber(updatedUser.whatsappNumber ?? '');
       setProvince(syncedProvince);
       setTownCity(syncedCity);
       setStreetAddress(syncedAddress);
+      setPreferredContactMethod(updatedUser.preferredContactMethod ?? 'whatsapp');
+      setNotifications(updatedUser.notifications ?? notifications);
 
       const nextExtended: ExtendedProfileState = {
-        avatarUrl,
-        whatsappNumber: whatsappNumber.trim(),
-        preferredContactMethod,
-        notifications,
+        avatarUrl: updatedUser.avatarUrl ?? null,
+        whatsappNumber: updatedUser.whatsappNumber ?? '',
+        preferredContactMethod: updatedUser.preferredContactMethod ?? 'whatsapp',
+        notifications: updatedUser.notifications ?? notifications,
         deliveryAddresses,
       };
 
       onProfileSaved(updatedUser, nextExtended);
-      setSaveSuccess('Your KinaMall profile, PNG location, and delivery preferences have been saved.');
+      setSaveSuccess('Your KinaMall profile, PNG location, and contact preferences have been saved.');
+      if (schemaUpgradeNeeded) {
+        setSchemaNotice(
+          'Core profile fields saved. Run supabase/migrations/008_edit_profile_and_addresses.sql in Supabase SQL Editor to persist new extended columns.'
+        );
+      }
       setUnsavedPromptAction(null);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Unable to save profile changes.');
@@ -680,6 +852,15 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
         >
           <Check className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
           <span>{saveSuccess}</span>
+        </div>
+      )}
+      {schemaNotice && (
+        <div
+          role="status"
+          className="mt-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+          <span>{schemaNotice}</span>
         </div>
       )}
       {saveError && (
@@ -1104,7 +1285,22 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
             )}
           </div>
 
-          {deliveryAddresses.length === 0 && !addressDraft ? (
+          {addressActionError && (
+            <div
+              role="alert"
+              className="mt-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-900"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[#B91C2B]" aria-hidden="true" />
+              <span>{addressActionError}</span>
+            </div>
+          )}
+
+          {addressesLoading && deliveryAddresses.length === 0 ? (
+            <div className="mt-5 flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-6 text-xs text-slate-600">
+              <Loader2 className="h-4 w-4 animate-spin text-[#B91C2B]" aria-hidden="true" />
+              <span>Loading saved delivery addresses...</span>
+            </div>
+          ) : deliveryAddresses.length === 0 && !addressDraft ? (
             <div className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
               <p className="text-xs font-semibold text-slate-900">No delivery addresses saved yet</p>
               <p className="mt-1 text-xs text-slate-500">
@@ -1113,7 +1309,8 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
               <button
                 type="button"
                 onClick={openNewAddressForm}
-                className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#B91C2B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991522] cursor-pointer"
+                disabled={addressBusy}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#B91C2B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991522] disabled:opacity-50 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Add New Address</span>
@@ -1155,8 +1352,9 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
                   <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
                     <button
                       type="button"
+                      disabled={addressBusy}
                       onClick={() => openEditAddressForm(entry)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                     >
                       <Edit3 className="h-3 w-3" aria-hidden="true" />
                       <span>Edit Address</span>
@@ -1164,16 +1362,18 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
                     {!entry.isDefault && (
                       <button
                         type="button"
+                        disabled={addressBusy}
                         onClick={() => setDefaultAddress(entry.id)}
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                       >
                         Set as Default Address
                       </button>
                     )}
                     <button
                       type="button"
+                      disabled={addressBusy}
                       onClick={() => deleteAddress(entry.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-[#B91C2B] hover:bg-rose-100 cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-[#B91C2B] hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
                     >
                       <Trash2 className="h-3 w-3" aria-hidden="true" />
                       <span>Delete Address</span>
@@ -1430,18 +1630,22 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={addressBusy}
                   onClick={saveAddressDraft}
-                  className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                 >
-                  {addressDraft.id ? 'Update Address' : 'Save Address to List'}
+                  {addressBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                  <span>{addressDraft.id ? 'Update Address' : 'Save Address to List'}</span>
                 </button>
                 <button
                   type="button"
+                  disabled={addressBusy}
                   onClick={() => {
                     setAddressDraft(null);
                     setAddressErrors({});
+                    setAddressActionError(null);
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                 >
                   Cancel
                 </button>

@@ -1,5 +1,10 @@
 import { createStandardConfig, THEME_PRESETS } from '../src/config/themes.ts';
 import type {
+  ContactMethodPreference,
+  DeliveryAddressEntry,
+  NotificationPreferences,
+} from '../src/types/profile.ts';
+import type {
   Order,
   PlatformConfig,
   Product,
@@ -11,6 +16,11 @@ export interface StoredUserRecord {
   fullName: string;
   email: string;
   phone: string;
+  whatsappNumber?: string;
+  avatarUrl?: string | null;
+  preferredContactMethod?: ContactMethodPreference;
+  notifications?: NotificationPreferences;
+  deliveryAddresses?: DeliveryAddressEntry[];
   passwordHash: string;
   role: 'customer' | 'seller' | 'admin';
   sellerSlug?: string;

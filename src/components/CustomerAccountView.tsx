@@ -886,9 +886,9 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
       {/* 1. Personal Profile Header */}
       <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-center">
         <div className="flex items-center gap-3.5">
-          {isSafeAvatarSrc(avatarUrl) ? (
+          {isSafeAvatarSrc(avatarUrl ?? currentUser.avatarUrl ?? null) ? (
             <img
-              src={avatarUrl}
+              src={(avatarUrl ?? currentUser.avatarUrl) || ''}
               alt={`${currentUser.fullName} profile photo`}
               referrerPolicy="no-referrer"
               className="h-14 w-14 shrink-0 rounded-2xl border border-slate-200 object-cover shadow-sm"
