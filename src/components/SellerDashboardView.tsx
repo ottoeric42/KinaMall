@@ -77,19 +77,37 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
   onOpenStorefront,
   onOpenOnboarding,
 }) => {
-  const targetSlug =
-    currentUser?.role === 'seller' && currentUser.sellerSlug
-      ? currentUser.sellerSlug
-      : activeSlug || tenants[0]?.slug || '';
+  const ownedTenants = currentUser
+    ? tenants.filter(
+        (t) =>
+          t.ownerUserId === currentUser.id ||
+          (currentUser.role === 'seller' && !t.ownerUserId && currentUser.sellerSlug === t.slug)
+      )
+    : [];
 
-  const targetTenant = tenants.find((t) => t.slug === targetSlug) || tenants[0] || null;
+  const targetSlug =
+    currentUser?.role === 'admin'
+      ? activeSlug || tenants[0]?.slug || ''
+      : ownedTenants.length > 0
+        ? ownedTenants.some((t) => t.slug === activeSlug)
+          ? (activeSlug as string)
+          : ownedTenants[0].slug
+        : currentUser?.role === 'seller' && currentUser.sellerSlug
+          ? currentUser.sellerSlug
+          : activeSlug || tenants[0]?.slug || '';
+
+  const targetTenant =
+    tenants.find((t) => t.slug === targetSlug) || ownedTenants[0] || tenants[0] || null;
 
   const hasAccess = Boolean(
     authToken &&
       currentUser &&
       targetTenant &&
       (currentUser.role === 'admin' ||
-        (currentUser.role === 'seller' && currentUser.sellerSlug === targetTenant.slug))
+        targetTenant.ownerUserId === currentUser.id ||
+        (currentUser.role === 'seller' &&
+          !targetTenant.ownerUserId &&
+          currentUser.sellerSlug === targetTenant.slug))
   );
 
   const [tab, setTab] = useState<SellerTab>('overview');
@@ -431,20 +449,28 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {currentUser?.role === 'admin' && (
+          {(currentUser?.role === 'admin' || ownedTenants.length > 1) && (
             <select
               aria-label="Select seller store"
               value={targetTenant.slug}
               onChange={(e) => onSelectSellerSlug(e.target.value)}
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
             >
-              {tenants.map((t) => (
+              {(currentUser?.role === 'admin' ? tenants : ownedTenants).map((t) => (
                 <option key={t.id} value={t.slug}>
                   {t.name}
                 </option>
               ))}
             </select>
           )}
+          <button
+            type="button"
+            onClick={onOpenOnboarding}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+          >
+            <Store className="h-3.5 w-3.5" aria-hidden="true" />
+            New Store
+          </button>
           <button
             type="button"
             onClick={() => onOpenStoreBuilder(targetTenant.slug)}

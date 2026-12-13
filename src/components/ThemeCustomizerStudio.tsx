@@ -80,12 +80,22 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
   cartCount,
 }) => {
   const targetTenant = tenant || tenants[0] || null;
+  const ownedTenants = currentUser
+    ? tenants.filter(
+        (t) =>
+          t.ownerUserId === currentUser.id ||
+          (currentUser.role === 'seller' && !t.ownerUserId && currentUser.sellerSlug === t.slug)
+      )
+    : [];
   const hasAccess = Boolean(
     authToken &&
       currentUser &&
       targetTenant &&
       (currentUser.role === 'admin' ||
-        (currentUser.role === 'seller' && currentUser.sellerSlug === targetTenant.slug))
+        targetTenant.ownerUserId === currentUser.id ||
+        (currentUser.role === 'seller' &&
+          !targetTenant.ownerUserId &&
+          currentUser.sellerSlug === targetTenant.slug))
   );
 
   const [activeTab, setActiveTab] = useState<StudioTab>('themes');
@@ -516,14 +526,14 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
             <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
               {targetTenant.name} Storefront Builder
             </h1>
-            {currentUser?.role === 'admin' && (
+            {(currentUser?.role === 'admin' || ownedTenants.length > 1) && (
               <select
                 aria-label="Switch seller storefront"
                 value={targetTenant.slug}
                 onChange={(e) => onSelectSellerSlug(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium"
               >
-                {tenants.map((t) => (
+                {(currentUser?.role === 'admin' ? tenants : ownedTenants).map((t) => (
                   <option key={t.id} value={t.slug}>
                     {t.name}
                   </option>

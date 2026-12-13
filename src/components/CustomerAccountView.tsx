@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowRight,
   Bookmark,
   Check,
   Eye,
@@ -10,10 +11,11 @@ import {
   Package,
   Plus,
   Settings,
+  Store,
   Truck,
   User,
 } from 'lucide-react';
-import { formatKina, MARKETPLACE_CATEGORIES } from '../config/themes.ts';
+import { formatKina } from '../config/themes.ts';
 import {
   clearRememberedUser,
   getBrowserSupabaseClient,
@@ -24,7 +26,6 @@ import {
   type RememberedUserProfile,
 } from '../lib/supabase.ts';
 import type {
-  MarketplaceCategory,
   Order,
   Product,
   PublicUser,
@@ -36,17 +37,21 @@ import { ProductVisual } from './ProductVisual.tsx';
 interface CustomerAccountViewProps {
   currentUser: PublicUser | null;
   authToken: string | null;
+  tenants: SellerTenant[];
   products: Product[];
   orders: Order[];
   initialAuthMode?: 'login' | 'register';
-  initialRegisterRole?: 'customer' | 'seller';
   authModeRequestKey?: number;
+  setupStorePrompt?: boolean;
   onAuthSuccess: (token: string, user: PublicUser, createdTenant?: SellerTenant, createdProduct?: Product) => void;
   onUserUpdated: (user: PublicUser) => void;
   onLogout: () => void;
   onAddToCart: (product: Product) => void;
   onToggleSaveProduct: (productId: string) => void;
   onNavigateTab: (tab: MarketplaceSectionTab) => void;
+  onSetupStore: () => void;
+  onOpenSellerStore: (slug: string) => void;
+  onVisitStorefront: (slug: string) => void;
 }
 
 type AccountTab = 'orders' | 'saved' | 'profile' | 'settings';
@@ -54,20 +59,23 @@ type AccountTab = 'orders' | 'saved' | 'profile' | 'settings';
 export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   currentUser,
   authToken,
+  tenants,
   products,
   orders: allOrders,
   initialAuthMode = 'login',
-  initialRegisterRole = 'customer',
   authModeRequestKey = 0,
+  setupStorePrompt = false,
   onAuthSuccess,
   onUserUpdated,
   onLogout,
   onAddToCart,
   onToggleSaveProduct,
   onNavigateTab,
+  onSetupStore,
+  onOpenSellerStore,
+  onVisitStorefront,
 }) => {
   const [authMode, setAuthMode] = useState<'login' | 'register'>(initialAuthMode);
-  const [registerRole, setRegisterRole] = useState<'customer' | 'seller'>(initialRegisterRole);
   const [rememberMe, setRememberMe] = useState<boolean>(() => getRememberMePreference());
   const [rememberedUser, setRememberedUser] = useState<RememberedUserProfile | null>(() =>
     getRememberedUser()
@@ -84,10 +92,6 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [storeName, setStoreName] = useState('');
-  const [storeSlug, setStoreSlug] = useState('');
-  const [storeCategory, setStoreCategory] = useState<MarketplaceCategory>('Fashion & Clothing');
-  const [storeLocation, setStoreLocation] = useState('Port Moresby, NCD');
   const [authBusy, setAuthBusy] = useState(false);
   const [resendBusy, setResendBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -96,9 +100,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
 
   useEffect(() => {
     setAuthMode(initialAuthMode);
-    if (initialAuthMode === 'register') {
-      setRegisterRole(initialRegisterRole);
-    } else {
+    if (initialAuthMode !== 'register') {
       const saved = getRememberedUser();
       setRememberedUser(saved);
       if (saved && !email.trim()) {
@@ -107,7 +109,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
     }
     setAuthError(null);
     setAuthSuccess(null);
-  }, [initialAuthMode, initialRegisterRole, authModeRequestKey]);
+  }, [initialAuthMode, authModeRequestKey]);
 
   useEffect(() => {
     if (!currentUser && authMode === 'login') {
@@ -177,19 +179,15 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)) {
       return 'Please enter a valid email address.';
     }
-    if (registerRole === 'customer') {
-      const digits = trimmedPhone.replace(/\D/g, '');
-      if (!/^[+\d\s().-]{7,24}$/.test(trimmedPhone) || digits.length < 7 || digits.length > 15) {
-        return 'Please enter a valid WhatsApp phone number (e.g. +675 7123 4490).';
-      }
-      if (password.length < 8) {
-        return 'Password must be at least 8 characters long.';
-      }
-      if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) {
-        return 'Password must include at least one uppercase letter, one lowercase letter, and one number.';
-      }
-    } else if (password.length < 6) {
-      return 'Password must be at least 6 characters long.';
+    const digits = trimmedPhone.replace(/\D/g, '');
+    if (!/^[+\d\s().-]{7,24}$/.test(trimmedPhone) || digits.length < 7 || digits.length > 15) {
+      return 'Please enter a valid WhatsApp phone number (e.g. +675 7123 4490).';
+    }
+    if (password.length < 8) {
+      return 'Password must be at least 8 characters long.';
+    }
+    if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) {
+      return 'Password must include at least one uppercase letter, one lowercase letter, and one number.';
     }
     if (!confirmPassword) {
       return 'Please confirm your password.';
@@ -249,7 +247,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
 
     setAuthBusy(true);
     try {
-      if (authMode === 'register' && registerRole === 'customer') {
+      if (authMode === 'register') {
         const supabase = getBrowserSupabaseClient();
         if (supabase) {
           const trimmedName = fullName.trim();
@@ -404,11 +402,6 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
               phone: phone.trim(),
               password,
               confirmPassword,
-              role: registerRole,
-              storeName: registerRole === 'seller' ? storeName.trim() : undefined,
-              storeSlug: registerRole === 'seller' ? storeSlug.trim() : undefined,
-              storeCategory: registerRole === 'seller' ? storeCategory : undefined,
-              storeLocation: registerRole === 'seller' ? storeLocation.trim() : undefined,
             };
 
       const res = await fetch(endpoint, {
@@ -431,7 +424,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
             email: registeredEmail,
             fullName: fullName.trim(),
             phone: phone.trim(),
-            role: registerRole,
+            role: 'customer',
           });
           setRememberedUser(getRememberedUser());
         }
@@ -531,6 +524,12 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
               </button>
             </div>
 
+            {setupStorePrompt && (
+              <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-3 text-xs text-slate-800">
+                Sign in or create your KinaMall account first, then set up your independent seller storefront.
+              </div>
+            )}
+
             <div className="mt-5 flex items-center gap-3">
               <img
                 src="/assets/aistudio/133f538b-e12b-4b2c-92de-dc3bdbe7d20c_d52d9f98.png"
@@ -542,7 +541,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                   {authMode === 'login' ? 'Sign in to KinaMall' : 'Create your KinaMall account'}
                 </h1>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Access your order history, live tracking, saved items, seller dashboard, or admin console.
+                  One KinaMall account to shop, track orders, save items, and optionally set up your own store.
                 </p>
               </div>
             </div>
@@ -641,54 +640,21 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
               )}
 
               {authMode === 'register' && (
-                <>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRegisterRole('customer');
-                        setAuthError(null);
-                      }}
-                      className={`rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer ${
-                        registerRole === 'customer'
-                          ? 'border-[#B91C2B] bg-red-50 text-[#B91C2B]'
-                          : 'border-slate-200 text-slate-700'
-                      }`}
-                    >
-                      Customer Account
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRegisterRole('seller');
-                        setAuthError(null);
-                      }}
-                      className={`rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer ${
-                        registerRole === 'seller'
-                          ? 'border-[#B91C2B] bg-red-50 text-[#B91C2B]'
-                          : 'border-slate-200 text-slate-700'
-                      }`}
-                    >
-                      Seller + Storefront
-                    </button>
-                  </div>
-
-                  <div>
-                    <label htmlFor="reg-full-name" className="block text-xs font-medium text-slate-700">
-                      Full Name <span className="text-[#B91C2B]">*</span>
-                    </label>
-                    <input
-                      id="reg-full-name"
-                      type="text"
-                      required
-                      autoComplete="name"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Grace Kila"
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                </>
+                <div>
+                  <label htmlFor="reg-full-name" className="block text-xs font-medium text-slate-700">
+                    Full Name <span className="text-[#B91C2B]">*</span>
+                  </label>
+                  <input
+                    id="reg-full-name"
+                    type="text"
+                    required
+                    autoComplete="name"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Grace Kila"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
               )}
 
               <div>
@@ -738,12 +704,12 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                     id="auth-password"
                     type={showPassword ? 'text' : 'password'}
                     required
-                    minLength={authMode === 'register' && registerRole === 'customer' ? 8 : 6}
+                    minLength={authMode === 'register' ? 8 : 6}
                     autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={
-                      authMode === 'register' && registerRole === 'customer'
+                      authMode === 'register'
                         ? 'At least 8 chars, upper, lower & number'
                         : 'Enter your password'
                     }
@@ -758,7 +724,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
-                {authMode === 'register' && registerRole === 'customer' && (
+                {authMode === 'register' && (
                   <p className="mt-1 text-[11px] text-slate-500">
                     Must be 8+ characters with an uppercase letter, lowercase letter, and number.
                   </p>
@@ -775,7 +741,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                       id="reg-confirm-password"
                       type={showConfirmPassword ? 'text' : 'password'}
                       required
-                      minLength={registerRole === 'customer' ? 8 : 6}
+                      minLength={8}
                       autoComplete="new-password"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
@@ -794,63 +760,6 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                   {confirmPassword.length > 0 && password !== confirmPassword && (
                     <p className="mt-1 text-[11px] text-rose-600">Passwords do not match.</p>
                   )}
-                </div>
-              )}
-
-              {authMode === 'register' && registerRole === 'seller' && (
-                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <p className="text-xs font-semibold text-slate-900">
-                    Storefront Subdomain Setup
-                  </p>
-                  <input
-                    type="text"
-                    required
-                    value={storeName}
-                    onChange={(e) => {
-                      setStoreName(e.target.value);
-                      setStoreSlug(
-                        e.target.value
-                          .toLowerCase()
-                          .replace(/[^a-z0-9]+/g, '-')
-                          .replace(/^-+|-+$/g, '')
-                      );
-                    }}
-                    placeholder="Store Name (e.g. Coral Coast Craft)"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-                  />
-                  <div className="flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white">
-                    <input
-                      type="text"
-                      required
-                      value={storeSlug}
-                      onChange={(e) => setStoreSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
-                      placeholder="coral-coast"
-                      className="flex-1 px-3 py-2 font-mono text-xs outline-none"
-                    />
-                    <span className="border-l border-slate-200 bg-slate-50 px-2.5 py-2 font-mono text-[11px] text-slate-600">
-                      .kinamall.com
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={storeCategory}
-                      onChange={(e) => setStoreCategory(e.target.value as MarketplaceCategory)}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
-                    >
-                      {MARKETPLACE_CATEGORIES.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      value={storeLocation}
-                      onChange={(e) => setStoreLocation(e.target.value)}
-                      placeholder="Port Moresby, NCD"
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
-                    />
-                  </div>
                 </div>
               )}
 
@@ -889,9 +798,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                   ? 'Processing...'
                   : authMode === 'login'
                     ? 'Sign In'
-                    : registerRole === 'seller'
-                      ? 'Create Seller & Storefront'
-                      : 'Create Customer Account'}
+                    : 'Create My Account'}
               </button>
 
               <p className="text-center text-xs text-slate-600">
@@ -917,13 +824,12 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                       type="button"
                       onClick={() => {
                         setAuthMode('register');
-                        setRegisterRole('customer');
                         setAuthError(null);
                         setAuthSuccess(null);
                       }}
                       className="font-semibold text-[#B91C2B] hover:underline cursor-pointer"
                     >
-                      Create a customer account
+                      Create My Account
                     </button>
                   </>
                 )}
@@ -935,6 +841,12 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   }
 
   const savedProducts = products.filter((p) => currentUser.savedProductIds.includes(p.id));
+  const ownedTenants = tenants.filter(
+    (t) =>
+      t.ownerUserId === currentUser.id ||
+      (currentUser.role === 'seller' && !t.ownerUserId && currentUser.sellerSlug === t.slug)
+  );
+  const canOpenSellerDashboard = ownedTenants.length > 0 || currentUser.role === 'seller';
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 pb-24 md:px-6 md:py-8">
@@ -946,17 +858,36 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
           <div>
             <h1 className="text-xl font-bold text-slate-900">{currentUser.fullName}</h1>
             <p className="text-xs text-slate-500">
-              {currentUser.email} · {currentUser.role.toUpperCase()} ACCOUNT
-              {currentUser.sellerSlug ? ` · ${currentUser.sellerSlug}.kinamall.com` : ''}
+              {currentUser.email}
+              {ownedTenants.length > 0
+                ? ` · ${ownedTenants.length} ${ownedTenants.length === 1 ? 'Store' : 'Stores'}`
+                : currentUser.sellerSlug
+                  ? ` · ${currentUser.sellerSlug}.kinamall.com`
+                  : ''}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {currentUser.role === 'seller' && (
+          <button
+            type="button"
+            onClick={onSetupStore}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#B91C2B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#991522] cursor-pointer"
+          >
+            <Store className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Setup My Store</span>
+          </button>
+          {canOpenSellerDashboard && (
             <button
               type="button"
-              onClick={() => onNavigateTab('seller')}
+              onClick={() => {
+                const targetSlug = ownedTenants[0]?.slug || currentUser.sellerSlug;
+                if (targetSlug) {
+                  onOpenSellerStore(targetSlug);
+                } else {
+                  onNavigateTab('seller');
+                }
+              }}
               className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 cursor-pointer"
             >
               Open Seller Dashboard
@@ -980,6 +911,93 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
             Sign Out
           </button>
         </div>
+      </div>
+
+      {/* Storefronts & Optional Seller Activation inside Universal Account */}
+      <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 sm:p-5">
+        {ownedTenants.length > 0 ? (
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Your Seller Storefronts</h2>
+                <p className="text-xs text-slate-500">
+                  Manage inventory, orders, and storefront design using this KinaMall account.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onSetupStore}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Setup Another Store</span>
+              </button>
+            </div>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {ownedTenants.map((store) => (
+                <div
+                  key={store.id}
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-sm font-bold text-slate-900">{store.name}</p>
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                          store.status === 'active'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-amber-50 text-amber-700'
+                        }`}
+                      >
+                        {store.status === 'active' ? 'Active' : 'Suspended'}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate font-mono text-[11px] text-slate-500">
+                      {store.slug}.kinamall.com
+                    </p>
+                    <p className="mt-1 text-xs text-slate-600">
+                      {store.category} · {store.location}
+                    </p>
+                  </div>
+                  <div className="mt-3 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenSellerStore(store.slug)}
+                      className="flex-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                    >
+                      Seller Dashboard
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onVisitStorefront(store.slug)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <span>View</span>
+                      <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Sell on KinaMall</h2>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Launch your own independent PNG online storefront using this same KinaMall account—no second account required.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onSetupStore}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#B91C2B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991522] cursor-pointer"
+            >
+              <Store className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Setup My Store</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Sub-navigation */}

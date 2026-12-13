@@ -26,6 +26,7 @@ import {
 } from './server/security.ts';
 import type { KinaMallDatabase, StoredUserRecord } from './server/seedData.ts';
 import {
+  activateSellerProfileById,
   findProfileByEmail,
   findProfileById,
   isUuid,
@@ -350,6 +351,25 @@ function createTenantRecord(params: {
   return { tenant: newTenant, product: starterProduct };
 }
 
+function reconcileUserSellerOwnership(
+  user: PublicUser,
+  tenants: SellerTenant[]
+): PublicUser {
+  if (user.role === 'admin') return user;
+  const ownedTenants = tenants.filter((t) => t.ownerUserId === user.id);
+  if (ownedTenants.length === 0) {
+    return user;
+  }
+  const hasCurrentSlug =
+    Boolean(user.sellerSlug) &&
+    ownedTenants.some((t) => t.slug === user.sellerSlug);
+  return {
+    ...user,
+    role: 'seller',
+    sellerSlug: hasCurrentSlug ? user.sellerSlug : ownedTenants[0].slug,
+  };
+}
+
 const requireSellerAccess = asyncRoute(async (req, res, next) => {
   if (!req.auth) {
     res.status(401).json({ error: 'Please sign in as the store owner or administrator.' });
@@ -363,6 +383,14 @@ const requireSellerAccess = asyncRoute(async (req, res, next) => {
   }
   if (req.auth.role === 'admin') {
     next();
+    return;
+  }
+  if (tenant.ownerUserId) {
+    if (tenant.ownerUserId === req.auth.userId) {
+      next();
+      return;
+    }
+    res.status(403).json({ error: 'You do not have permission to manage this storefront.' });
     return;
   }
   if (req.auth.role === 'seller' && req.auth.sellerSlug === tenant.slug) {
@@ -429,15 +457,16 @@ export function createApiApp(): express.Express {
         plan?: SubscriptionPlan;
       };
 
-      // Prevent users from registering themselves as administrators or elevated roles
-      if (body.role !== undefined && body.role !== 'customer' && body.role !== 'seller') {
+      // Universal KinaMall registration creates one standard user account only.
+      // Seller and administrator roles are never granted during self-registration.
+      if (body.role !== undefined && body.role !== 'customer') {
         res.status(403).json({
-          error: 'Administrator registration is not permitted. Only customer or seller accounts can be registered.',
+          error:
+            'All users register for a standard KinaMall account. You can activate seller storefronts inside your account after signing in.',
         });
         return;
       }
 
-      const role: 'customer' | 'seller' = body.role === 'seller' ? 'seller' : 'customer';
       const fullName = sanitizeText(body.fullName, 70);
       const email = sanitizeText(body.email, 90).toLowerCase();
       const rawPhone = sanitizeText(body.phone, 30);
@@ -453,258 +482,153 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      // Customer registration uses Supabase Auth + public.profiles UUID table
-      if (role === 'customer') {
-        if (!rawPhone || !isValidWhatsAppPhone(rawPhone)) {
-          res.status(400).json({
-            error: 'Please enter a valid WhatsApp phone number (including country code, e.g. +675 7123 4490).',
-          });
-          return;
-        }
-
-        const passwordErr = validateCustomerPassword(password);
-        if (passwordErr) {
-          res.status(400).json({ error: passwordErr });
-          return;
-        }
-
-        if (confirmPassword === undefined || confirmPassword.length === 0) {
-          res.status(400).json({ error: 'Please confirm your password.' });
-          return;
-        }
-        if (password !== confirmPassword) {
-          res.status(400).json({ error: 'Passwords do not match.' });
-          return;
-        }
-
-        const { client: authClient, initError } = createServerSupabaseAuthClient();
-        if (!authClient) {
-          res.status(503).json({
-            error: initError || 'Supabase Auth is not configured on the server.',
-          });
-          return;
-        }
-
-        const existingProfileCheck = await findProfileByEmail(email);
-        if (existingProfileCheck.tableMissing) {
-          res.status(503).json({
-            error:
-              'Customer registration requires the Supabase profiles table migration (supabase/migrations/002_profiles_supabase_auth.sql) to be applied first.',
-            code: 'PROFILES_TABLE_MISSING',
-          });
-          return;
-        }
-        if (existingProfileCheck.profile) {
-          res.status(409).json({
-            error: 'An account with this email address is already registered. Please sign in instead.',
-          });
-          return;
-        }
-
-        const db = await getDb();
-        if (db.users.some((u) => u.email === email)) {
-          res.status(409).json({
-            error: 'An account with this email address is already registered. Please sign in instead.',
-          });
-          return;
-        }
-
-        const emailRedirectTo = resolveEmailRedirectUrl(req);
-        const { data: signUpData, error: signUpError } = await authClient.auth.signUp({
-          email,
-          password,
-          options: {
-            data: {
-              full_name: fullName,
-              phone: rawPhone,
-            },
-            ...(emailRedirectTo ? { emailRedirectTo } : {}),
-          },
-        });
-
-        if (signUpError) {
-          if (
-            /already registered|already exists|user_already_exists/i.test(signUpError.message) ||
-            signUpError.status === 422
-          ) {
-            res.status(409).json({
-              error: 'An account with this email address is already registered. Please sign in instead.',
-            });
-            return;
-          }
-          res.status(400).json({ error: signUpError.message });
-          return;
-        }
-
-        if (!signUpData.user) {
-          res.status(500).json({ error: 'Registration did not return a user record from Supabase Auth.' });
-          return;
-        }
-
-        // Supabase returns empty identities array when email confirmation is enabled and email already exists
-        if (Array.isArray(signUpData.user.identities) && signUpData.user.identities.length === 0) {
-          res.status(409).json({
-            error: 'An account with this email address is already registered. Please sign in instead.',
-          });
-          return;
-        }
-
-        const existingProfile = await findProfileById(signUpData.user.id);
-        if (existingProfile.tableMissing) {
-          res.status(503).json({
-            error:
-              'Customer account was created in Supabase Auth, but public.profiles table is missing. Apply supabase/migrations/002_profiles_supabase_auth.sql in Supabase SQL Editor.',
-            code: 'PROFILES_TABLE_MISSING',
-          });
-          return;
-        }
-
-        let customerProfile = existingProfile.profile;
-        if (!customerProfile) {
-          const fallbackCreated = await upsertCustomerProfile({
-            id: signUpData.user.id,
-            fullName,
-            email,
-            phone: rawPhone,
-          });
-          if (fallbackCreated.tableMissing || !fallbackCreated.profile) {
-            res.status(503).json({
-              error:
-                'Customer account was created in Supabase Auth, but public.profiles table is missing. Apply supabase/migrations/002_profiles_supabase_auth.sql in Supabase SQL Editor.',
-              code: 'PROFILES_TABLE_MISSING',
-            });
-            return;
-          }
-          customerProfile = fallbackCreated.profile;
-        }
-
-        const requiresEmailVerification =
-          !signUpData.session || !signUpData.user.email_confirmed_at;
-
-        if (requiresEmailVerification) {
-          res.status(201).json({
-            requiresEmailVerification: true,
-            message:
-              'Account created! We sent a verification link to your email address. Please verify your email before signing in.',
-            user: customerProfile,
-          });
-          return;
-        }
-
-        const token = signSessionToken({
-          userId: customerProfile.id,
-          email: customerProfile.email,
-          role: 'customer',
-        });
-
-        res.status(201).json({
-          requiresEmailVerification: false,
-          message: 'Customer account created and signed in.',
-          token,
-          user: customerProfile,
+      if (!rawPhone || !isValidWhatsAppPhone(rawPhone)) {
+        res.status(400).json({
+          error: 'Please enter a valid WhatsApp phone number (including country code, e.g. +675 7123 4490).',
         });
         return;
       }
 
-      // Seller registration & storefront provisioning (role === 'seller')
-      const phone = rawPhone || '+675 7000 0000';
-      if (password.length < 6) {
-        res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+      const passwordErr = validateCustomerPassword(password);
+      if (passwordErr) {
+        res.status(400).json({ error: passwordErr });
         return;
       }
-      if (confirmPassword !== undefined && password !== confirmPassword) {
+
+      if (confirmPassword === undefined || confirmPassword.length === 0) {
+        res.status(400).json({ error: 'Please confirm your password.' });
+        return;
+      }
+      if (password !== confirmPassword) {
         res.status(400).json({ error: 'Passwords do not match.' });
+        return;
+      }
+
+      const { client: authClient, initError } = createServerSupabaseAuthClient();
+      if (!authClient) {
+        res.status(503).json({
+          error: initError || 'Supabase Auth is not configured on the server.',
+        });
+        return;
+      }
+
+      const existingProfileCheck = await findProfileByEmail(email);
+      if (existingProfileCheck.tableMissing) {
+        res.status(503).json({
+          error:
+            'User registration requires the Supabase profiles table migration (supabase/migrations/002_profiles_supabase_auth.sql) to be applied first.',
+          code: 'PROFILES_TABLE_MISSING',
+        });
+        return;
+      }
+      if (existingProfileCheck.profile) {
+        res.status(409).json({
+          error: 'An account with this email address is already registered. Please sign in instead.',
+        });
         return;
       }
 
       const db = await getDb();
       if (db.users.some((u) => u.email === email)) {
-        res.status(409).json({ error: 'An account with this email already exists.' });
+        res.status(409).json({
+          error: 'An account with this email address is already registered. Please sign in instead.',
+        });
         return;
       }
 
-      if (!db.platformConfig.allowNewSellerRegistration) {
-        res.status(403).json({ error: 'New seller registration is currently paused by platform admin.' });
-        return;
-      }
-      const storeName = sanitizeText(body.storeName, 60);
-      if (!storeName || storeName.length < 2) {
-        res.status(400).json({ error: 'Store name is required to register as a seller.' });
-        return;
-      }
-      const slugCheck = validateSellerSlug(
-        body.storeSlug || storeName.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-      );
-      if (!slugCheck.ok) {
-        res.status(400).json({ error: slugCheck.error });
-        return;
-      }
-      if (db.tenants.some((t) => t.slug === slugCheck.slug)) {
-        res.status(409).json({ error: `Subdomain ${slugCheck.slug}.kinamall.com is already taken.` });
-        return;
-      }
-
-      const category: MarketplaceCategory =
-        body.storeCategory && VALID_MARKETPLACE_CATEGORIES.has(body.storeCategory)
-          ? body.storeCategory
-          : normalizeMarketplaceCategory(body.storeCategory, 'Home & Living');
-      const location = sanitizeText(body.storeLocation, 60, 'Port Moresby, NCD');
-      const plan: SubscriptionPlan =
-        body.plan && body.plan in PLAN_ENTITLEMENTS ? body.plan : 'starter';
-
-      const sellerSlug = slugCheck.slug;
-      const provisioned = createTenantRecord({
-        name: storeName,
-        slug: slugCheck.slug,
-        category,
-        location,
-        plan,
-        tagline: `Independent ${category.toLowerCase()} storefront in ${location}.`,
+      const emailRedirectTo = resolveEmailRedirectUrl(req);
+      const { data: signUpData, error: signUpError } = await authClient.auth.signUp({
         email,
-        phone,
-      });
-      const createdTenant = provisioned.tenant;
-      const createdProduct = provisioned.product;
-
-      const userId = `usr-${Date.now().toString(36)}`;
-      const newUser: StoredUserRecord = {
-        id: userId,
-        fullName,
-        email,
-        phone,
-        passwordHash: hashPassword(password),
-        role: 'seller',
-        sellerSlug,
-        defaultAddress: {
-          address: '',
-          city: 'Port Moresby',
-          province: 'National Capital District',
-          postalCode: '121',
+        password,
+        options: {
+          data: {
+            full_name: fullName,
+            phone: rawPhone,
+          },
+          ...(emailRedirectTo ? { emailRedirectTo } : {}),
         },
-        savedProductIds: [],
-        status: 'active',
-        createdAt: new Date().toISOString(),
-      };
-      createdTenant.ownerUserId = userId;
-
-      await updateDb((draft) => {
-        draft.users.unshift(newUser);
-        draft.tenants.unshift(createdTenant);
-        draft.products.unshift(createdProduct);
       });
+
+      if (signUpError) {
+        if (
+          /already registered|already exists|user_already_exists/i.test(signUpError.message) ||
+          signUpError.status === 422
+        ) {
+          res.status(409).json({
+            error: 'An account with this email address is already registered. Please sign in instead.',
+          });
+          return;
+        }
+        res.status(400).json({ error: signUpError.message });
+        return;
+      }
+
+      if (!signUpData.user) {
+        res.status(500).json({ error: 'Registration did not return a user record from Supabase Auth.' });
+        return;
+      }
+
+      // Supabase returns empty identities array when email confirmation is enabled and email already exists
+      if (Array.isArray(signUpData.user.identities) && signUpData.user.identities.length === 0) {
+        res.status(409).json({
+          error: 'An account with this email address is already registered. Please sign in instead.',
+        });
+        return;
+      }
+
+      const existingProfile = await findProfileById(signUpData.user.id);
+      if (existingProfile.tableMissing) {
+        res.status(503).json({
+          error:
+            'Account was created in Supabase Auth, but public.profiles table is missing. Apply supabase/migrations/002_profiles_supabase_auth.sql in Supabase SQL Editor.',
+          code: 'PROFILES_TABLE_MISSING',
+        });
+        return;
+      }
+
+      let universalProfile = existingProfile.profile;
+      if (!universalProfile) {
+        const fallbackCreated = await upsertCustomerProfile({
+          id: signUpData.user.id,
+          fullName,
+          email,
+          phone: rawPhone,
+        });
+        if (fallbackCreated.tableMissing || !fallbackCreated.profile) {
+          res.status(503).json({
+            error:
+              'Account was created in Supabase Auth, but public.profiles table is missing. Apply supabase/migrations/002_profiles_supabase_auth.sql in Supabase SQL Editor.',
+            code: 'PROFILES_TABLE_MISSING',
+          });
+          return;
+        }
+        universalProfile = fallbackCreated.profile;
+      }
+
+      const requiresEmailVerification =
+        !signUpData.session || !signUpData.user.email_confirmed_at;
+
+      if (requiresEmailVerification) {
+        res.status(201).json({
+          requiresEmailVerification: true,
+          message:
+            'Account created! We sent a verification link to your email address. Please verify your email before signing in.',
+          user: universalProfile,
+        });
+        return;
+      }
 
       const token = signSessionToken({
-        userId: newUser.id,
-        email: newUser.email,
-        role: newUser.role,
-        sellerSlug: newUser.sellerSlug,
+        userId: universalProfile.id,
+        email: universalProfile.email,
+        role: 'customer',
       });
 
       res.status(201).json({
+        requiresEmailVerification: false,
+        message: 'KinaMall account created and signed in.',
         token,
-        user: toPublicUser(newUser),
-        tenant: createdTenant,
-        product: createdProduct,
+        user: universalProfile,
       });
     })
   );
@@ -803,14 +727,17 @@ export function createApiApp(): express.Express {
         return;
       }
 
+      const db = await getDb();
+      const effectiveProfile = reconcileUserSellerOwnership(profile, db.tenants);
+
       const token = signSessionToken({
-        userId: profile.id,
-        email: profile.email,
-        role: profile.role,
-        sellerSlug: profile.sellerSlug,
+        userId: effectiveProfile.id,
+        email: effectiveProfile.email,
+        role: effectiveProfile.role,
+        sellerSlug: effectiveProfile.sellerSlug,
       });
 
-      res.json({ token, user: profile });
+      res.json({ token, user: effectiveProfile });
     })
   );
 
@@ -888,14 +815,17 @@ export function createApiApp(): express.Express {
             return;
           }
 
+          const db = await getDb();
+          const effectiveProfile = reconcileUserSellerOwnership(profile, db.tenants);
+
           const token = signSessionToken({
-            userId: profile.id,
-            email: profile.email,
-            role: profile.role,
-            sellerSlug: profile.sellerSlug,
+            userId: effectiveProfile.id,
+            email: effectiveProfile.email,
+            role: effectiveProfile.role,
+            sellerSlug: effectiveProfile.sellerSlug,
           });
 
-          res.json({ token, user: profile });
+          res.json({ token, user: effectiveProfile });
           return;
         }
       }
@@ -912,14 +842,15 @@ export function createApiApp(): express.Express {
         return;
       }
 
+      const effectiveLegacyUser = reconcileUserSellerOwnership(toPublicUser(user), db.tenants);
       const token = signSessionToken({
-        userId: user.id,
-        email: user.email,
-        role: user.role,
-        sellerSlug: user.sellerSlug,
+        userId: effectiveLegacyUser.id,
+        email: effectiveLegacyUser.email,
+        role: effectiveLegacyUser.role,
+        sellerSlug: effectiveLegacyUser.sellerSlug,
       });
 
-      res.json({ token, user: toPublicUser(user) });
+      res.json({ token, user: effectiveLegacyUser });
     })
   );
 
@@ -927,13 +858,17 @@ export function createApiApp(): express.Express {
     '/api/auth/me',
     requireAuth,
     asyncRoute(async (req, res) => {
+      const db = await getDb();
+
       if (req.auth?.userId && isUuid(req.auth.userId)) {
         const { profile } = await findProfileById(req.auth.userId);
         if (profile) {
+          const base =
+            req.auth.role === 'admin' && profile.role !== 'admin'
+              ? { ...profile, role: 'admin' as const }
+              : profile;
           res.json({
-            user: req.auth.role === 'admin' && profile.role !== 'admin'
-              ? { ...profile, role: 'admin' }
-              : profile,
+            user: reconcileUserSellerOwnership(base, db.tenants),
           });
           return;
         }
@@ -961,13 +896,12 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const db = await getDb();
       const user = db.users.find((u) => u.id === req.auth?.userId);
       if (!user) {
         res.status(404).json({ error: 'User account not found.' });
         return;
       }
-      res.json({ user: toPublicUser(user) });
+      res.json({ user: reconcileUserSellerOwnership(toPublicUser(user), db.tenants) });
     })
   );
 
@@ -1240,10 +1174,15 @@ export function createApiApp(): express.Express {
 
   app.post(
     '/api/tenants',
-    optionalAuth,
+    requireAuth,
     asyncRoute(async (req, res) => {
+      if (!req.auth) {
+        res.status(401).json({ error: 'Please sign in to set up a store.' });
+        return;
+      }
+
       const db = await getDb();
-      if (!db.platformConfig.allowNewSellerRegistration && req.auth?.role !== 'admin') {
+      if (!db.platformConfig.allowNewSellerRegistration && req.auth.role !== 'admin') {
         res.status(403).json({ error: 'New seller onboarding is currently paused.' });
         return;
       }
@@ -1300,19 +1239,61 @@ export function createApiApp(): express.Express {
         location,
         plan,
         tagline,
-        email: body.email,
+        email: body.email || req.auth.email,
         phone: body.phone,
         address: body.address,
         hours: body.hours,
-        ownerUserId: req.auth?.role === 'seller' ? req.auth.userId : undefined,
+        ownerUserId: req.auth.userId,
       });
 
+      let updatedLegacyUser: PublicUser | null = null;
       await updateDb((draftDb) => {
         draftDb.tenants.unshift(provisioned.tenant);
         draftDb.products.unshift(provisioned.product);
+        const legacyUser = draftDb.users.find((u) => u.id === req.auth?.userId);
+        if (legacyUser) {
+          if (legacyUser.role !== 'admin') {
+            legacyUser.role = 'seller';
+          }
+          if (!legacyUser.sellerSlug) {
+            legacyUser.sellerSlug = provisioned.tenant.slug;
+          }
+          updatedLegacyUser = toPublicUser(legacyUser);
+        }
       });
 
-      res.status(201).json(provisioned);
+      let updatedUser: PublicUser | null = updatedLegacyUser;
+      if (!updatedUser && isUuid(req.auth.userId)) {
+        updatedUser = await activateSellerProfileById(req.auth.userId, provisioned.tenant.slug);
+      }
+
+      if (!updatedUser) {
+        const latestDb = await getDb();
+        if (isUuid(req.auth.userId)) {
+          const { profile } = await findProfileById(req.auth.userId);
+          if (profile) {
+            updatedUser = reconcileUserSellerOwnership(profile, latestDb.tenants);
+          }
+        }
+      }
+
+      const refreshedRole: PublicUser['role'] =
+        updatedUser?.role ?? (req.auth.role === 'admin' ? 'admin' : 'seller');
+      const refreshedSlug =
+        updatedUser?.sellerSlug ?? req.auth.sellerSlug ?? provisioned.tenant.slug;
+
+      const refreshedToken = signSessionToken({
+        userId: req.auth.userId,
+        email: req.auth.email,
+        role: refreshedRole,
+        sellerSlug: refreshedSlug,
+      });
+
+      res.status(201).json({
+        ...provisioned,
+        token: refreshedToken,
+        ...(updatedUser ? { user: updatedUser } : {}),
+      });
     })
   );
 

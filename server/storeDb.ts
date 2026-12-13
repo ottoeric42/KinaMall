@@ -69,6 +69,7 @@ interface SellerTenantRow {
   status: SellerTenant['status'];
   verified?: boolean;
   owner_user_id: string | null;
+  owner_profile_id?: string | null;
   description: string;
   business_info: SellerTenant['businessInfo'];
   published_config: SellerTenant['publishedConfig'];
@@ -77,6 +78,12 @@ interface SellerTenantRow {
   custom_domain: SellerTenant['customDomain'];
   created_at: string;
   updated_at: string;
+}
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isUuidString(value: string | undefined | null): value is string {
+  return typeof value === 'string' && UUID_REGEX.test(value);
 }
 
 interface ProductRow {
@@ -161,7 +168,7 @@ function toTenantModel(r: SellerTenantRow): SellerTenant {
     plan: r.plan,
     status: r.status,
     verified: Boolean(r.verified ?? false),
-    ownerUserId: r.owner_user_id || undefined,
+    ownerUserId: r.owner_profile_id || r.owner_user_id || undefined,
     description: r.description,
     businessInfo: r.business_info,
     publishedConfig: r.published_config,
@@ -173,7 +180,12 @@ function toTenantModel(r: SellerTenantRow): SellerTenant {
   };
 }
 
-function toTenantRow(t: SellerTenant, includeVerified = true): SellerTenantRow {
+function toTenantRow(
+  t: SellerTenant,
+  includeVerified = true,
+  includeOwnerProfileId = true
+): SellerTenantRow {
+  const ownerIsUuid = isUuidString(t.ownerUserId);
   const row: SellerTenantRow = {
     id: t.id,
     slug: t.slug,
@@ -182,7 +194,7 @@ function toTenantRow(t: SellerTenant, includeVerified = true): SellerTenantRow {
     location: t.location,
     plan: t.plan,
     status: t.status,
-    owner_user_id: t.ownerUserId || null,
+    owner_user_id: ownerIsUuid ? null : t.ownerUserId || null,
     description: t.description,
     business_info: t.businessInfo,
     published_config: t.publishedConfig,
@@ -194,6 +206,9 @@ function toTenantRow(t: SellerTenant, includeVerified = true): SellerTenantRow {
   };
   if (includeVerified) {
     row.verified = Boolean(t.verified);
+  }
+  if (includeOwnerProfileId) {
+    row.owner_profile_id = ownerIsUuid ? t.ownerUserId || null : null;
   }
   return row;
 }
@@ -374,14 +389,14 @@ async function seedSupabaseIfEmpty(client: SupabaseClient, usingServiceRole: boo
 
   let tenantRes = await client
     .from('seller_tenants')
-    .upsert(seed.tenants.map((t) => toTenantRow(t, true)), {
+    .upsert(seed.tenants.map((t) => toTenantRow(t, true, true)), {
       onConflict: 'id',
       ignoreDuplicates: true,
     });
-  if (tenantRes.error && tenantRes.error.code === 'PGRST204') {
+  if (tenantRes.error && (tenantRes.error.code === 'PGRST204' || tenantRes.error.code === '42703')) {
     tenantRes = await client
       .from('seller_tenants')
-      .upsert(seed.tenants.map((t) => toTenantRow(t, false)), {
+      .upsert(seed.tenants.map((t) => toTenantRow(t, false, false)), {
         onConflict: 'id',
         ignoreDuplicates: true,
       });
@@ -526,11 +541,16 @@ async function syncDiffsToSupabase(
   if (changedTenants.length > 0) {
     let res = await client
       .from('seller_tenants')
-      .upsert(changedTenants.map((t) => toTenantRow(t, true)), { onConflict: 'id' });
-    if (res.error && res.error.code === 'PGRST204') {
+      .upsert(changedTenants.map((t) => toTenantRow(t, true, true)), { onConflict: 'id' });
+    if (res.error && (res.error.code === 'PGRST204' || res.error.code === '42703')) {
       res = await client
         .from('seller_tenants')
-        .upsert(changedTenants.map((t) => toTenantRow(t, false)), { onConflict: 'id' });
+        .upsert(changedTenants.map((t) => toTenantRow(t, true, false)), { onConflict: 'id' });
+      if (res.error && (res.error.code === 'PGRST204' || res.error.code === '42703')) {
+        res = await client
+          .from('seller_tenants')
+          .upsert(changedTenants.map((t) => toTenantRow(t, false, false)), { onConflict: 'id' });
+      }
     }
     if (res.error) throw new Error(`Failed saving seller_tenants: ${res.error.message}`);
   }

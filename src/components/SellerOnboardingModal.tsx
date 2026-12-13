@@ -4,6 +4,7 @@ import { formatKina, MARKETPLACE_CATEGORIES, PLAN_ENTITLEMENTS } from '../config
 import type {
   MarketplaceCategory,
   Product,
+  PublicUser,
   SellerTenant,
   SubscriptionPlan,
 } from '../types/storefront.ts';
@@ -12,7 +13,12 @@ interface SellerOnboardingModalProps {
   isOpen: boolean;
   authToken: string | null;
   onClose: () => void;
-  onSellerCreated: (tenant: SellerTenant, starterProduct: Product) => void;
+  onSellerCreated: (
+    tenant: SellerTenant,
+    starterProduct: Product,
+    updatedToken?: string,
+    updatedUser?: PublicUser
+  ) => void;
 }
 
 export const SellerOnboardingModal: React.FC<SellerOnboardingModalProps> = ({
@@ -49,11 +55,17 @@ export const SellerOnboardingModal: React.FC<SellerOnboardingModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!authToken) {
+      setError('Please sign in to your KinaMall account before setting up a store.');
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (authToken) headers.Authorization = `Bearer ${authToken}`;
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      };
 
       const res = await fetch('/api/tenants', {
         method: 'POST',
@@ -71,7 +83,7 @@ export const SellerOnboardingModal: React.FC<SellerOnboardingModalProps> = ({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not register seller storefront.');
-      onSellerCreated(data.tenant, data.product);
+      onSellerCreated(data.tenant, data.product, data.token, data.user);
       setName('');
       setSlug('');
       setTagline('');

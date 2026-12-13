@@ -189,6 +189,43 @@ export async function updateCustomerProfileById(
   return data ? toPublicUserFromProfile(data as ProfileRow) : null;
 }
 
+export async function activateSellerProfileById(
+  id: string,
+  sellerSlug: string
+): Promise<PublicUser | null> {
+  const { client, usingServiceRole } = getServerSupabaseDbClient();
+  if (!client || !usingServiceRole || !isUuid(id)) {
+    return null;
+  }
+
+  const existing = await findProfileById(id);
+  if (!existing.profile) {
+    return null;
+  }
+
+  const nextRole: PublicUser['role'] =
+    existing.profile.role === 'admin' ? 'admin' : 'seller';
+  const nextSellerSlug = existing.profile.sellerSlug || sellerSlug;
+
+  const { data, error } = await client
+    .from('profiles')
+    .update({
+      role: nextRole,
+      seller_slug: nextSellerSlug,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', id)
+    .select('*')
+    .maybeSingle();
+
+  if (error) {
+    if (isProfilesMissingError(error)) return null;
+    throw new Error(`Failed activating seller profile: ${error.message}`);
+  }
+
+  return data ? toPublicUserFromProfile(data as ProfileRow) : null;
+}
+
 export async function listProfilesForAdmin(): Promise<PublicUser[]> {
   const { client, usingServiceRole } = getServerSupabaseDbClient();
   if (!client || !usingServiceRole) return [];

@@ -281,9 +281,7 @@ export default function App() {
   const [preferredAuthMode, setPreferredAuthMode] = useState<'login' | 'register'>(
     initialRoute.authMode ?? 'login'
   );
-  const [preferredRegisterRole, setPreferredRegisterRole] = useState<'customer' | 'seller'>(
-    'customer'
-  );
+  const [pendingSetupStoreIntent, setPendingSetupStoreIntent] = useState(false);
   const [authModeRequestKey, setAuthModeRequestKey] = useState(0);
 
   const [loading, setLoading] = useState(true);
@@ -650,10 +648,10 @@ export default function App() {
 
   const navigateToAuthMode = (
     mode: 'login' | 'register',
-    registerRole: 'customer' | 'seller' = 'customer'
+    withSetupStoreIntent = false
   ) => {
     setPreferredAuthMode(mode);
-    setPreferredRegisterRole(registerRole);
+    setPendingSetupStoreIntent(withSetupStoreIntent);
     setAuthModeRequestKey((prev) => prev + 1);
     navigateToMarketplaceTab('account', { authMode: mode });
   };
@@ -668,21 +666,36 @@ export default function App() {
     navigateToMarketplaceTab('seller', { sellerSlug: slug });
   };
 
+  const openSellerOnboardingFlow = () => {
+    if (!currentUser) {
+      navigateToAuthMode('register', true);
+      return;
+    }
+    setPendingSetupStoreIntent(false);
+    setOnboardingOpen(true);
+  };
+
   const handleSetupMyStore = () => {
     if (!currentUser) {
-      navigateToAuthMode('register', 'seller');
+      navigateToAuthMode('register', true);
       return;
     }
 
-    if (currentUser.role === 'seller') {
-      const sellerSlug =
-        currentUser.sellerSlug ||
-        tenants.find((t) => t.ownerUserId === currentUser.id)?.slug;
-      if (sellerSlug) {
-        navigateToSellerDashboard(sellerSlug);
-      } else {
-        setOnboardingOpen(true);
-      }
+    const ownedTenants = tenants.filter(
+      (t) =>
+        t.ownerUserId === currentUser.id ||
+        (currentUser.role === 'seller' && !t.ownerUserId && currentUser.sellerSlug === t.slug)
+    );
+
+    if (ownedTenants.length > 0) {
+      const activeOwned =
+        ownedTenants.find((t) => t.slug === selectedSellerSlug) || ownedTenants[0];
+      navigateToSellerDashboard(activeOwned.slug);
+      return;
+    }
+
+    if (currentUser.role === 'seller' && currentUser.sellerSlug) {
+      navigateToSellerDashboard(currentUser.sellerSlug);
       return;
     }
 
@@ -691,12 +704,7 @@ export default function App() {
       return;
     }
 
-    const ownedTenant = tenants.find((t) => t.ownerUserId === currentUser.id);
-    if (ownedTenant) {
-      navigateToSellerDashboard(ownedTenant.slug);
-      return;
-    }
-
+    setPendingSetupStoreIntent(false);
     setOnboardingOpen(true);
   };
 
@@ -820,6 +828,8 @@ export default function App() {
     createdTenant?: SellerTenant,
     createdProduct?: Product
   ) => {
+    const shouldContinueToSetup = pendingSetupStoreIntent;
+    setPendingSetupStoreIntent(false);
     setAuthToken(token);
     setCurrentUser(user);
     if (getRememberMePreference()) {
@@ -838,6 +848,23 @@ export default function App() {
     }
     if (createdProduct) {
       setProducts((prev) => [createdProduct, ...prev]);
+    }
+
+    if (shouldContinueToSetup && !createdTenant) {
+      const ownedStore = tenants.find(
+        (t) =>
+          t.ownerUserId === user.id ||
+          (user.role === 'seller' && !t.ownerUserId && user.sellerSlug === t.slug)
+      );
+      if (ownedStore) {
+        navigateToSellerDashboard(ownedStore.slug);
+      } else if (user.role === 'seller' && user.sellerSlug) {
+        navigateToSellerDashboard(user.sellerSlug);
+      } else if (user.role === 'admin') {
+        navigateToMarketplaceTab('seller');
+      } else {
+        setOnboardingOpen(true);
+      }
     }
   };
 
@@ -865,6 +892,7 @@ export default function App() {
         // Ignore signout error
       }
     }
+    setPendingSetupStoreIntent(false);
     setAuthToken(null);
     setCurrentUser(null);
   };
@@ -874,11 +902,33 @@ export default function App() {
     refreshPublicStores().catch(() => {});
   };
 
-  const handleSellerCreated = (tenant: SellerTenant, starterProduct: Product) => {
-    setTenants((prev) => [tenant, ...prev]);
-    setProducts((prev) => [starterProduct, ...prev]);
+  const handleSellerCreated = (
+    tenant: SellerTenant,
+    starterProduct: Product,
+    updatedToken?: string,
+    updatedUser?: PublicUser
+  ) => {
+    if (updatedToken) {
+      setAuthToken(updatedToken);
+    }
+    if (updatedUser) {
+      setCurrentUser(updatedUser);
+      if (getRememberMePreference()) {
+        saveRememberedUser(updatedUser);
+      }
+    }
+    setTenants((prev) => {
+      const exists = prev.some((t) => t.id === tenant.id);
+      return exists ? prev.map((t) => (t.id === tenant.id ? tenant : t)) : [tenant, ...prev];
+    });
+    setProducts((prev) => {
+      const exists = prev.some((p) => p.id === starterProduct.id);
+      return exists ? prev : [starterProduct, ...prev];
+    });
+    setSelectedSellerSlug(tenant.slug);
+    setPendingSetupStoreIntent(false);
     refreshPublicStores().catch(() => {});
-    navigateToStorefront(tenant.slug, 'subdomain');
+    navigateToSellerDashboard(tenant.slug);
   };
 
   const handleProductCreated = (product: Product) => {
@@ -1024,7 +1074,7 @@ export default function App() {
             cartCount={cartCount}
             onOpenCart={() => setCartOpen(true)}
             onNavigate={navigateToMarketplaceTab}
-            onNavigateAuth={(mode) => navigateToAuthMode(mode, 'customer')}
+            onNavigateAuth={(mode) => navigateToAuthMode(mode, false)}
             onSetupStore={handleSetupMyStore}
             currentUser={currentUser}
           />
@@ -1058,7 +1108,7 @@ export default function App() {
                 onNavigateTab={navigateToMarketplaceTab}
                 onVisitStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
                 onOpenStudio={navigateToBuilder}
-                onOpenOnboarding={() => setOnboardingOpen(true)}
+                onOpenOnboarding={openSellerOnboardingFlow}
                 onAddToCart={handleAddToCart}
                 onToggleSaveProduct={handleToggleSaveProduct}
                 onTrackEngagement={handleTrackEngagement}
@@ -1072,9 +1122,10 @@ export default function App() {
                 authToken={authToken}
                 products={products}
                 orders={orders}
+                tenants={tenants}
                 initialAuthMode={preferredAuthMode}
-                initialRegisterRole={preferredRegisterRole}
                 authModeRequestKey={authModeRequestKey}
+                setupStorePrompt={pendingSetupStoreIntent && !currentUser}
                 onAuthSuccess={handleAuthSuccess}
                 onUserUpdated={(updatedUser) => {
                   setCurrentUser(updatedUser);
@@ -1086,6 +1137,9 @@ export default function App() {
                 onAddToCart={handleAddToCart}
                 onToggleSaveProduct={handleToggleSaveProduct}
                 onNavigateTab={navigateToMarketplaceTab}
+                onSetupStore={openSellerOnboardingFlow}
+                onOpenSellerStore={navigateToSellerDashboard}
+                onVisitStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
               />
             )}
 
@@ -1103,7 +1157,7 @@ export default function App() {
                 }}
                 onOpenStoreBuilder={navigateToBuilder}
                 onOpenStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
-                onOpenOnboarding={() => setOnboardingOpen(true)}
+                onOpenOnboarding={openSellerOnboardingFlow}
               />
             )}
 
@@ -1120,7 +1174,7 @@ export default function App() {
                 onProductCreated={handleProductCreated}
                 onOpenStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
                 onOpenSellerDashboard={navigateToSellerDashboard}
-                onOpenOnboarding={() => setOnboardingOpen(true)}
+                onOpenOnboarding={openSellerOnboardingFlow}
                 onAddToCart={handleAddToCart}
                 onOpenCart={() => setCartOpen(true)}
                 cartCount={cartCount}
