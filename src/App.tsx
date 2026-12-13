@@ -23,7 +23,9 @@ import type {
   Order,
   PlatformConfig,
   Product,
+  PublicDiscoverStore,
   PublicUser,
+  SearchResultTypeFilter,
   SellerTenant,
   TenantResolutionResponse,
 } from './types/storefront.ts';
@@ -56,11 +58,14 @@ const VALID_SORTS = new Set<DiscoverySortMode>([
   'bestsellers',
 ]);
 
+const VALID_SEARCH_TYPES = new Set<SearchResultTypeFilter>(['all', 'products', 'stores']);
+
 interface ParsedLocationRoute {
   tab: MarketplaceSectionTab;
   authMode?: 'login' | 'register';
   sellerSlug?: string;
   searchQuery?: string;
+  searchType?: SearchResultTypeFilter;
   category?: MarketplaceCategory | 'All';
   location?: string;
   sort?: DiscoverySortMode;
@@ -115,11 +120,13 @@ function parseLocationRoute(pathname: string, search: string): ParsedLocationRou
 
   if (head === 'search' || head === 'products') {
     const rawSort = params.get('sort') as DiscoverySortMode | null;
+    const rawType = params.get('type') as SearchResultTypeFilter | null;
     const rawCategory = params.get('category');
     const rawLocation = params.get('location');
     return {
       tab: 'search',
       searchQuery: params.get('q') ?? '',
+      searchType: rawType && VALID_SEARCH_TYPES.has(rawType) ? rawType : 'all',
       category: rawCategory ? (rawCategory as MarketplaceCategory | 'All') : 'All',
       location: rawLocation ? rawLocation.trim() : 'All',
       sort: rawSort && VALID_SORTS.has(rawSort) ? rawSort : 'featured',
@@ -175,11 +182,22 @@ function buildMarketplacePath(options: {
   isSignedIn?: boolean;
   sellerSlug?: string;
   searchQuery?: string;
+  searchType?: SearchResultTypeFilter;
   category?: MarketplaceCategory | 'All';
   location?: string;
   sort?: DiscoverySortMode;
 }): string {
-  const { tab, authMode, isSignedIn, sellerSlug, searchQuery, category, location, sort } = options;
+  const {
+    tab,
+    authMode,
+    isSignedIn,
+    sellerSlug,
+    searchQuery,
+    searchType,
+    category,
+    location,
+    sort,
+  } = options;
   switch (tab) {
     case 'home':
       return '/';
@@ -188,6 +206,7 @@ function buildMarketplacePath(options: {
     case 'search': {
       const qs = new URLSearchParams();
       if (searchQuery && searchQuery.trim()) qs.set('q', searchQuery.trim());
+      if (searchType && searchType !== 'all') qs.set('type', searchType);
       if (category && category !== 'All') qs.set('category', category);
       if (location && location !== 'All') qs.set('location', location);
       if (sort && sort !== 'featured') qs.set('sort', sort);
@@ -241,6 +260,9 @@ export default function App() {
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(DEFAULT_PLATFORM_CONFIG);
 
   const [searchQuery, setSearchQuery] = useState(initialRoute.searchQuery ?? '');
+  const [searchType, setSearchType] = useState<SearchResultTypeFilter>(
+    initialRoute.searchType ?? 'all'
+  );
   const [selectedCategory, setSelectedCategory] = useState<MarketplaceCategory | 'All'>(
     initialRoute.category ?? 'All'
   );
@@ -248,12 +270,19 @@ export default function App() {
     initialRoute.location ?? 'All'
   );
   const [searchSort, setSearchSort] = useState<DiscoverySortMode>(initialRoute.sort ?? 'featured');
+  const [focusedProduct, setFocusedProduct] = useState<Product | null>(null);
+  const [publicStores, setPublicStores] = useState<PublicDiscoverStore[]>([]);
+  const [publicStoresLoading, setPublicStoresLoading] = useState(false);
+  const [publicStoresError, setPublicStoresError] = useState<string | null>(null);
 
   // Session Bearer token and authenticated user stay strictly in React memory
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<PublicUser | null>(null);
   const [preferredAuthMode, setPreferredAuthMode] = useState<'login' | 'register'>(
     initialRoute.authMode ?? 'login'
+  );
+  const [preferredRegisterRole, setPreferredRegisterRole] = useState<'customer' | 'seller'>(
+    'customer'
   );
   const [authModeRequestKey, setAuthModeRequestKey] = useState(0);
 
@@ -279,11 +308,31 @@ export default function App() {
     }
   }, [cart]);
 
+  const refreshPublicStores = useCallback(async () => {
+    setPublicStoresLoading(true);
+    setPublicStoresError(null);
+    try {
+      const res = await fetch('/api/public/stores');
+      if (!res.ok) {
+        throw new Error('Could not load published KinaMall stores.');
+      }
+      const data = (await res.json()) as { stores: PublicDiscoverStore[] };
+      setPublicStores(Array.isArray(data.stores) ? data.stores : []);
+    } catch (err) {
+      setPublicStoresError(
+        err instanceof Error ? err.message : 'Unable to load published stores.'
+      );
+    } finally {
+      setPublicStoresLoading(false);
+    }
+  }, []);
+
   const refreshMarketplaceData = useCallback(async () => {
-    const [tenantsRes, productsRes, ordersRes] = await Promise.all([
+    const [tenantsRes, productsRes, ordersRes, publicStoresRes] = await Promise.all([
       fetch('/api/tenants'),
       fetch('/api/products'),
       fetch('/api/orders'),
+      fetch('/api/public/stores'),
     ]);
 
     if (!tenantsRes.ok || !productsRes.ok || !ordersRes.ok) {
@@ -302,6 +351,11 @@ export default function App() {
     setOrders(ordersData.orders);
     if (tenantsData.platformConfig) {
       setPlatformConfig(tenantsData.platformConfig);
+    }
+    if (publicStoresRes.ok) {
+      const publicData = (await publicStoresRes.json()) as { stores: PublicDiscoverStore[] };
+      setPublicStores(Array.isArray(publicData.stores) ? publicData.stores : []);
+      setPublicStoresError(null);
     }
     return tenantsData.tenants;
   }, []);
@@ -346,6 +400,7 @@ export default function App() {
         }
         if (parsedRoute.tab === 'search') {
           setSearchQuery(parsedRoute.searchQuery ?? '');
+          setSearchType(parsedRoute.searchType ?? 'all');
           setSelectedCategory(parsedRoute.category ?? 'All');
           setSelectedLocation(parsedRoute.location ?? 'All');
           setSearchSort(parsedRoute.sort ?? 'featured');
@@ -396,6 +451,7 @@ export default function App() {
       }
       if (parsed.tab === 'search') {
         setSearchQuery(parsed.searchQuery ?? '');
+        setSearchType(parsed.searchType ?? 'all');
         setSelectedCategory(parsed.category ?? 'All');
         setSelectedLocation(parsed.location ?? 'All');
         setSearchSort(parsed.sort ?? 'featured');
@@ -558,6 +614,7 @@ export default function App() {
       authMode?: 'login' | 'register';
       sellerSlug?: string;
       searchQuery?: string;
+      searchType?: SearchResultTypeFilter;
       category?: MarketplaceCategory | 'All';
       sort?: DiscoverySortMode;
     }
@@ -575,6 +632,7 @@ export default function App() {
         overrides?.sellerSlug ??
         (tab === 'seller' || tab === 'builder' ? selectedSellerSlug : undefined),
       searchQuery: overrides?.searchQuery ?? searchQuery,
+      searchType: overrides?.searchType ?? searchType,
       category: overrides?.category ?? selectedCategory,
       location: selectedLocation,
       sort: overrides?.sort ?? searchSort,
@@ -583,8 +641,19 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const navigateToAuthMode = (mode: 'login' | 'register') => {
+  // Automatically fetch live public stores from backend/Supabase whenever viewing Discover Stores
+  useEffect(() => {
+    if (viewContext === 'marketplace' && activeTab === 'stores') {
+      refreshPublicStores().catch(() => {});
+    }
+  }, [viewContext, activeTab, refreshPublicStores]);
+
+  const navigateToAuthMode = (
+    mode: 'login' | 'register',
+    registerRole: 'customer' | 'seller' = 'customer'
+  ) => {
     setPreferredAuthMode(mode);
+    setPreferredRegisterRole(registerRole);
     setAuthModeRequestKey((prev) => prev + 1);
     navigateToMarketplaceTab('account', { authMode: mode });
   };
@@ -599,18 +668,51 @@ export default function App() {
     navigateToMarketplaceTab('seller', { sellerSlug: slug });
   };
 
+  const handleSetupMyStore = () => {
+    if (!currentUser) {
+      navigateToAuthMode('register', 'seller');
+      return;
+    }
+
+    if (currentUser.role === 'seller') {
+      const sellerSlug =
+        currentUser.sellerSlug ||
+        tenants.find((t) => t.ownerUserId === currentUser.id)?.slug;
+      if (sellerSlug) {
+        navigateToSellerDashboard(sellerSlug);
+      } else {
+        setOnboardingOpen(true);
+      }
+      return;
+    }
+
+    if (currentUser.role === 'admin') {
+      navigateToMarketplaceTab('seller');
+      return;
+    }
+
+    const ownedTenant = tenants.find((t) => t.ownerUserId === currentUser.id);
+    if (ownedTenant) {
+      navigateToSellerDashboard(ownedTenant.slug);
+      return;
+    }
+
+    setOnboardingOpen(true);
+  };
+
   // Sync URL query params quietly when search filters change on /search
   useEffect(() => {
     if (viewContext !== 'marketplace' || activeTab !== 'search') return;
     const nextPath = buildMarketplacePath({
       tab: 'search',
       searchQuery,
+      searchType,
       category: selectedCategory,
       location: selectedLocation,
       sort: searchSort,
     });
     syncBrowserHistory(nextPath, true);
-  }, [viewContext, activeTab, searchQuery, selectedCategory, selectedLocation, searchSort]);
+  }, [viewContext, activeTab, searchQuery, searchType, selectedCategory, selectedLocation, searchSort]);
 
   // Sync URL when switching seller store inside Seller Hub or Store Builder
   useEffect(() => {
@@ -769,16 +871,19 @@ export default function App() {
 
   const handleTenantUpdated = (updated: SellerTenant) => {
     setTenants((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    refreshPublicStores().catch(() => {});
   };
 
   const handleSellerCreated = (tenant: SellerTenant, starterProduct: Product) => {
     setTenants((prev) => [tenant, ...prev]);
     setProducts((prev) => [starterProduct, ...prev]);
+    refreshPublicStores().catch(() => {});
     navigateToStorefront(tenant.slug, 'subdomain');
   };
 
   const handleProductCreated = (product: Product) => {
     setProducts((prev) => [product, ...prev]);
+    refreshPublicStores().catch(() => {});
   };
 
   const handleOrderPlaced = (order: Order) => {
@@ -797,6 +902,7 @@ export default function App() {
           : p;
       })
     );
+    refreshPublicStores().catch(() => {});
   };
 
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
@@ -897,11 +1003,29 @@ export default function App() {
             authMode={preferredAuthMode}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
-            onSearchSubmit={() => navigateToMarketplaceTab('search')}
+            onSearchSubmit={(typeFilter) => {
+              const nextType = typeFilter ?? 'all';
+              setSearchType(nextType);
+              navigateToMarketplaceTab('search', { searchType: nextType });
+            }}
+            onSelectSearchSuggestion={(suggestion) => {
+              setSearchQuery(suggestion);
+              setSearchType('all');
+              navigateToMarketplaceTab('search', { searchQuery: suggestion, searchType: 'all' });
+            }}
+            onSelectSearchProduct={(product) => {
+              setFocusedProduct(product);
+              handleTrackEngagement(product.id, 'view');
+              if (activeTab !== 'home' && activeTab !== 'search' && activeTab !== 'stores') {
+                navigateToMarketplaceTab('search');
+              }
+            }}
+            onVisitStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
             cartCount={cartCount}
             onOpenCart={() => setCartOpen(true)}
             onNavigate={navigateToMarketplaceTab}
-            onNavigateAuth={navigateToAuthMode}
+            onNavigateAuth={(mode) => navigateToAuthMode(mode, 'customer')}
+            onSetupStore={handleSetupMyStore}
             currentUser={currentUser}
           />
 
@@ -910,16 +1034,26 @@ export default function App() {
               <MarketplaceHome
                 mode={activeTab}
                 tenants={tenants}
+                publicStores={publicStores}
+                publicStoresLoading={publicStoresLoading}
+                publicStoresError={publicStoresError}
+                onRetryLoadStores={() => {
+                  refreshPublicStores().catch(() => {});
+                }}
                 products={products}
                 orders={orders}
                 searchQuery={searchQuery}
+                searchType={searchType}
                 selectedCategory={selectedCategory}
                 selectedLocation={selectedLocation}
                 sortBy={searchSort}
                 savedProductIds={currentUser?.savedProductIds || []}
+                focusedProduct={focusedProduct}
+                onClearFocusedProduct={() => setFocusedProduct(null)}
                 onSelectCategory={setSelectedCategory}
                 onSelectLocation={setSelectedLocation}
                 onSearchChange={setSearchQuery}
+                onSearchTypeChange={setSearchType}
                 onSortChange={setSearchSort}
                 onNavigateTab={navigateToMarketplaceTab}
                 onVisitStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
@@ -939,6 +1073,7 @@ export default function App() {
                 products={products}
                 orders={orders}
                 initialAuthMode={preferredAuthMode}
+                initialRegisterRole={preferredRegisterRole}
                 authModeRequestKey={authModeRequestKey}
                 onAuthSuccess={handleAuthSuccess}
                 onUserUpdated={(updatedUser) => {

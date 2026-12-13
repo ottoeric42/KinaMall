@@ -10,20 +10,20 @@ import {
   Building2,
   Car,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Dumbbell,
   Factory,
   Gift,
-  Globe,
   Hammer,
   HardHat,
   HeartPulse,
   Home,
   LayoutGrid,
+  Loader2,
   MapPin,
   Music,
-  Paintbrush,
   Palette,
   PawPrint,
   Plane,
@@ -45,9 +45,7 @@ import {
   formatKina,
   MARKETPLACE_CATEGORIES,
   matchesSellerLocation,
-  PLAN_ENTITLEMENTS,
   PNG_MAIN_LOCATIONS,
-  THEME_PRESETS,
 } from '../config/themes.ts';
 import {
   buildDiscoverySections,
@@ -55,11 +53,15 @@ import {
   getActiveTenantIdSet,
   sortProductsByMode,
 } from '../lib/discovery.ts';
+import { getStoreInitials } from '../lib/storeVisuals.ts';
 import type {
   DiscoverySortMode,
+  GlobalSearchResponse,
   MarketplaceCategory,
   Order,
   Product,
+  PublicDiscoverStore,
+  SearchResultTypeFilter,
   SellerTenant,
 } from '../types/storefront.ts';
 import { DiscoverStoreCard } from './DiscoverStoreCard.tsx';
@@ -72,25 +74,33 @@ import type { MarketplaceSectionTab } from './MarketplaceHeader.tsx';
 interface MarketplaceHomeProps {
   mode: 'home' | 'search' | 'stores';
   tenants: SellerTenant[];
+  publicStores: PublicDiscoverStore[];
+  publicStoresLoading?: boolean;
+  publicStoresError?: string | null;
+  onRetryLoadStores?: () => void;
   products: Product[];
   orders: Order[];
   searchQuery: string;
+  searchType: SearchResultTypeFilter;
   selectedCategory: MarketplaceCategory | 'All';
   selectedLocation: string;
   sortBy: DiscoverySortMode;
   savedProductIds: string[];
+  focusedProduct?: Product | null;
+  onClearFocusedProduct?: () => void;
   onSelectCategory: (cat: MarketplaceCategory | 'All') => void;
   onSelectLocation: (location: string) => void;
   onSearchChange: (q: string) => void;
+  onSearchTypeChange: (type: SearchResultTypeFilter) => void;
   onSortChange: (sort: DiscoverySortMode) => void;
   onNavigateTab: (tab: MarketplaceSectionTab) => void;
   onVisitStorefront: (slug: string) => void;
-  onOpenStudio: (slug: string) => void;
+  onOpenStudio?: (slug: string) => void;
   onOpenOnboarding: () => void;
   onAddToCart: (product: Product) => void;
   onToggleSaveProduct: (productId: string) => void;
   onTrackEngagement: (productId: string, type: 'view' | 'click') => void;
-  onResolveHost: (hostInput: string) => Promise<string | null>;
+  onResolveHost?: (hostInput: string) => Promise<string | null>;
 }
 
 const CATEGORY_ICON_MAP: Record<MarketplaceCategory, React.FC<{ className?: string }>> = {
@@ -121,28 +131,173 @@ const CATEGORY_ICON_MAP: Record<MarketplaceCategory, React.FC<{ className?: stri
   Services: Wrench,
 };
 
+interface BrandShowcaseCardProps {
+  store: PublicDiscoverStore;
+  categoryIcon: React.FC<{ className?: string }>;
+  onVisitStorefront: (slug: string) => void;
+}
+
+const BrandShowcaseCard: React.FC<BrandShowcaseCardProps> = ({
+  store,
+  categoryIcon: CategoryIcon,
+  onVisitStorefront,
+}) => {
+  const uploadedCover = store.bannerImageUrl?.trim() || '';
+  const uploadedLogo = store.logoImageUrl?.trim() || '';
+  const [coverFailed, setCoverFailed] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  useEffect(() => {
+    setCoverFailed(false);
+  }, [uploadedCover]);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [uploadedLogo]);
+
+  const accentColor = store.accentColor || '#B91C2B';
+  const description = (store.description || store.tagline || '').trim();
+  const initials = getStoreInitials(store.name, store.brandMarkText);
+  const isVerified = store.verified === true;
+  const hasUploadedCover = Boolean(uploadedCover && !coverFailed);
+
+  return (
+    <article className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+      <button
+        type="button"
+        onClick={() => onVisitStorefront(store.slug)}
+        aria-label={`Visit ${store.name}`}
+        className="relative aspect-[16/9] w-full overflow-hidden bg-slate-100 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B91C2B] cursor-pointer"
+      >
+        {hasUploadedCover ? (
+          <img
+            src={uploadedCover}
+            alt={`${store.name} store banner`}
+            referrerPolicy="no-referrer"
+            loading="lazy"
+            onError={() => setCoverFailed(true)}
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          />
+        ) : (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-100 via-stone-100 to-slate-200/80 px-4 text-slate-500">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200/80 bg-white/80 text-slate-400">
+              <Store className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <span className="max-w-full truncate text-xs font-medium text-slate-500">
+              {store.name}
+            </span>
+          </div>
+        )}
+      </button>
+
+      <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
+        <div>
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white">
+              {uploadedLogo && !logoFailed ? (
+                <img
+                  src={uploadedLogo}
+                  alt={`${store.name} logo`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setLogoFailed(true)}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <span
+                  style={{ backgroundColor: accentColor }}
+                  className="flex h-full w-full items-center justify-center text-xs font-bold tracking-wide text-white"
+                >
+                  {initials}
+                </span>
+              )}
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <h2 className="truncate text-base font-bold tracking-tight text-slate-900">
+                  {store.name}
+                </h2>
+                {isVerified && (
+                  <span
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20"
+                    title="Verified KinaMall Seller"
+                  >
+                    <CheckCircle2 className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                    <span>Verified</span>
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs font-medium text-slate-500 tabular-nums">
+                {store.activeProductCount}{' '}
+                {store.activeProductCount === 1 ? 'active product' : 'active products'}
+              </p>
+            </div>
+          </div>
+
+          <p className="mt-3 line-clamp-2 min-h-[2.45rem] text-xs leading-relaxed text-slate-600">
+            {description}
+          </p>
+
+          <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-slate-100 pt-3 text-xs text-slate-500">
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <CategoryIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+              <span className="truncate">{store.category}</span>
+            </span>
+            {store.location?.trim() && (
+              <>
+                <span aria-hidden="true" className="text-slate-300">
+                  ·
+                </span>
+                <span className="inline-flex min-w-0 items-center gap-1">
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                  <span className="truncate">{store.location}</span>
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onVisitStorefront(store.slug)}
+          className="mt-4 inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#B91C2B] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#991522] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B91C2B] cursor-pointer"
+        >
+          <span>Visit Store</span>
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    </article>
+  );
+};
+
 export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
   mode,
   tenants,
+  publicStores,
+  publicStoresLoading = false,
+  publicStoresError = null,
+  onRetryLoadStores,
   products,
   orders,
   searchQuery,
+  searchType,
   selectedCategory,
   selectedLocation,
   sortBy,
   savedProductIds,
+  focusedProduct = null,
+  onClearFocusedProduct,
   onSelectCategory,
   onSelectLocation,
   onSearchChange,
+  onSearchTypeChange,
   onSortChange,
   onNavigateTab,
   onVisitStorefront,
-  onOpenStudio,
   onOpenOnboarding,
   onAddToCart,
   onToggleSaveProduct,
   onTrackEngagement,
-  onResolveHost,
 }) => {
   const [showAllHomeCategories, setShowAllHomeCategories] = useState(false);
   const [showAllSearchCategories, setShowAllSearchCategories] = useState(false);
@@ -152,8 +307,67 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
   const locationSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedSellerProfile, setSelectedSellerProfile] = useState<SellerTenant | null>(null);
-  const [hostInput, setHostInput] = useState('kora-atelier.kinamall.com');
-  const [resolveFeedback, setResolveFeedback] = useState<string | null>(null);
+  const [searchResults, setSearchResults] = useState<GlobalSearchResponse | null>(null);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchReloadNonce, setSearchReloadNonce] = useState(0);
+
+  useEffect(() => {
+    if (focusedProduct) {
+      setSelectedProduct(focusedProduct);
+    }
+  }, [focusedProduct]);
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (mode !== 'search' || !trimmed) {
+      setSearchResults(null);
+      setSearchLoading(false);
+      setSearchError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSearchLoading(true);
+    setSearchError(null);
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({
+          q: trimmed,
+          type: 'all',
+          category: selectedCategory,
+          location: selectedLocation,
+          sort: sortBy,
+          limitProducts: '24',
+          limitStores: '12',
+        });
+        const res = await fetch(`/api/public/search?${params.toString()}`, {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        if (!res.ok) {
+          throw new Error('Failed to load search results');
+        }
+        const payload = (await res.json()) as GlobalSearchResponse;
+        if (!controller.signal.aborted) {
+          setSearchResults(payload);
+          setSearchLoading(false);
+        }
+      } catch (err) {
+        if (controller.signal.aborted || (err as Error).name === 'AbortError') {
+          return;
+        }
+        setSearchError('Unable to load search results right now. Please try again.');
+        setSearchLoading(false);
+      }
+    }, 200);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [mode, searchQuery, selectedCategory, selectedLocation, sortBy, searchReloadNonce]);
 
   useEffect(() => {
     if (!locationMenuOpen) return;
@@ -270,17 +484,15 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
     setSelectedProduct(product);
   };
 
+  const closeProductDetail = () => {
+    setSelectedProduct(null);
+    onClearFocusedProduct?.();
+  };
+
   const navigateWithDiscoverySort = (sort: DiscoverySortMode) => {
     onSelectCategory('All');
     onSortChange(sort);
     onNavigateTab('search');
-  };
-
-  const handleHostSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setResolveFeedback(null);
-    const err = await onResolveHost(hostInput);
-    if (err) setResolveFeedback(err);
   };
 
   const renderProductCard = (product: Product) => {
@@ -319,7 +531,11 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
                 type="button"
                 onClick={() => {
                   const found = tenants.find((t) => t.slug === product.sellerSlug);
-                  if (found) setSelectedSellerProfile(found);
+                  if (found) {
+                    setSelectedSellerProfile(found);
+                  } else {
+                    onVisitStorefront(product.sellerSlug);
+                  }
                 }}
                 className="truncate font-medium text-[#B91C2B] hover:underline cursor-pointer"
               >
@@ -716,29 +932,102 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
       )}
 
       {/* =================================================================== */}
-      {/* VIEW 2: PRODUCT DISCOVERY, CATEGORIES & SEARCH RESULTS              */}
+      {/* VIEW 2: PRODUCT DISCOVERY, CATEGORIES & UNIFIED SEARCH RESULTS      */}
       {/* =================================================================== */}
-      {mode === 'search' && (
-        <section className="mx-auto max-w-7xl px-4 py-5 md:px-6 md:py-6">
-          {/* Compact Discovery Header */}
-          <div className="flex flex-col justify-between gap-2 border-b border-slate-200 pb-4 sm:flex-row sm:items-end">
-            <div>
-              <h1
-                className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[26px]"
-                style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
-              >
-                {selectedCategory === 'All' ? 'Find Products' : selectedCategory}
-                {searchQuery.trim() ? ` matching "${searchQuery.trim()}"` : ''}
-              </h1>
-              <p className="mt-1 text-xs text-slate-600 sm:text-sm">
-                Discover products from businesses across Papua New Guinea.
+      {mode === 'search' && (() => {
+        const trimmedSearch = searchQuery.trim();
+        const isSearching = trimmedSearch.length > 0;
+        const activeStoresList = searchResults?.stores ?? [];
+        const activeProductsList = searchResults?.products ?? [];
+        const storeTotalCount = searchResults?.storeTotal ?? 0;
+        const productTotalCount = searchResults?.productTotal ?? 0;
+        const totalSearchResults = storeTotalCount + productTotalCount;
+
+        return (
+          <section className="mx-auto max-w-7xl px-4 py-5 md:px-6 md:py-6">
+            {/* Compact Discovery / Search Header */}
+            <div className="flex flex-col justify-between gap-2 border-b border-slate-200 pb-4 sm:flex-row sm:items-end">
+              <div>
+                <h1
+                  className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[26px]"
+                  style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
+                >
+                  {isSearching
+                    ? `Search results for "${trimmedSearch}"`
+                    : selectedCategory === 'All'
+                      ? 'Find Products'
+                      : selectedCategory}
+                </h1>
+                <p className="mt-1 text-xs text-slate-600 sm:text-sm">
+                  {isSearching
+                    ? 'Explore matching independent stores and products across Papua New Guinea.'
+                    : 'Discover products from businesses across Papua New Guinea.'}
+                </p>
+              </div>
+              <p className="text-xs font-medium text-slate-500 whitespace-nowrap shrink-0">
+                {isSearching
+                  ? searchLoading && !searchResults
+                    ? 'Searching…'
+                    : `${storeTotalCount} ${storeTotalCount === 1 ? 'store' : 'stores'} · ${productTotalCount} ${productTotalCount === 1 ? 'product' : 'products'}`
+                  : `${filteredProducts.length} ${filteredProducts.length === 1 ? 'verified listing' : 'verified listings'}`}
               </p>
             </div>
-            <p className="text-xs font-medium text-slate-500 whitespace-nowrap shrink-0">
-              {filteredProducts.length}{' '}
-              {filteredProducts.length === 1 ? 'verified listing' : 'verified listings'}
-            </p>
-          </div>
+
+            {/* Interactive Result-Type Switcher when searching */}
+            {isSearching && (
+              <div
+                role="tablist"
+                aria-label="Filter search results by type"
+                className="mt-3.5 inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1"
+              >
+                {(
+                  [
+                    {
+                      id: 'all' as SearchResultTypeFilter,
+                      label: 'All Results',
+                      count: searchResults ? totalSearchResults : null,
+                    },
+                    {
+                      id: 'products' as SearchResultTypeFilter,
+                      label: 'Products',
+                      count: searchResults ? productTotalCount : null,
+                    },
+                    {
+                      id: 'stores' as SearchResultTypeFilter,
+                      label: 'Stores',
+                      count: searchResults ? storeTotalCount : null,
+                    },
+                  ] as const
+                ).map((tab) => {
+                  const isActive = searchType === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => onSearchTypeChange(tab.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        isActive
+                          ? 'bg-white text-[#B91C2B] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      {tab.count !== null && (
+                        <span
+                          className={`tabular-nums text-[11px] ${
+                            isActive ? 'text-[#B91C2B]' : 'text-slate-500'
+                          }`}
+                        >
+                          ({tab.count})
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
           {/* Compact Single-Row Category Navigation + View All Categories */}
           <div className="mt-3.5 flex items-center gap-2">
@@ -1012,7 +1301,153 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
             )}
           </div>
 
-          {filteredProducts.length === 0 ? (
+          {isSearching ? (
+            searchLoading && !searchResults ? (
+              <div className="mt-8 flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 p-10 text-center">
+                <Loader2 className="h-7 w-7 animate-spin text-[#B91C2B]" aria-hidden="true" />
+                <p className="mt-3 text-sm font-semibold text-slate-900">
+                  Searching KinaMall stores and products…
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Looking across verified PNG storefronts and active listings.
+                </p>
+              </div>
+            ) : searchError ? (
+              <div className="mt-8 rounded-2xl border border-rose-200 bg-rose-50/70 p-8 text-center">
+                <p className="text-sm font-semibold text-slate-900">{searchError}</p>
+                <button
+                  type="button"
+                  onClick={() => setSearchReloadNonce((n) => n + 1)}
+                  className="mt-3 inline-flex min-h-[38px] items-center rounded-lg bg-[#B91C2B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991522] cursor-pointer"
+                >
+                  Retry Search
+                </button>
+              </div>
+            ) : (
+              (() => {
+                const showStoresSection =
+                  (searchType === 'all' || searchType === 'stores') && activeStoresList.length > 0;
+                const showProductsSection =
+                  (searchType === 'all' || searchType === 'products') &&
+                  activeProductsList.length > 0;
+
+                if (!showStoresSection && !showProductsSection) {
+                  return (
+                    <div className="mt-8 rounded-2xl border border-slate-200 bg-slate-50 p-10 text-center">
+                      <Search className="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
+                      <p className="mt-3 text-sm font-semibold text-slate-900">
+                        {searchType === 'stores'
+                          ? `No matching stores found for "${trimmedSearch}"`
+                          : searchType === 'products'
+                            ? `No matching products found for "${trimmedSearch}"`
+                            : `No matching stores or products found for "${trimmedSearch}"`}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Try another keyword, or clear your category and location filters.
+                      </p>
+                      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                        {searchType === 'products' && storeTotalCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onSearchTypeChange('stores')}
+                            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                          >
+                            View {storeTotalCount} matching {storeTotalCount === 1 ? 'store' : 'stores'}
+                          </button>
+                        )}
+                        {searchType === 'stores' && productTotalCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onSearchTypeChange('products')}
+                            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                          >
+                            View {productTotalCount} matching{' '}
+                            {productTotalCount === 1 ? 'product' : 'products'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectCategory('All');
+                            onSelectLocation('All');
+                            onSearchChange('');
+                            onSearchTypeChange('all');
+                          }}
+                          className="rounded-lg bg-[#B91C2B] px-4 py-2 text-xs font-medium text-white hover:bg-[#991522] cursor-pointer"
+                        >
+                          Reset Search &amp; Filters
+                        </button>
+                      </div>
+                      {searchResults?.suggestions && searchResults.suggestions.length > 0 && (
+                        <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5">
+                          <span className="text-[11px] font-medium text-slate-500">
+                            Try searching:
+                          </span>
+                          {searchResults.suggestions.map((suggestion) => (
+                            <button
+                              key={suggestion}
+                              type="button"
+                              onClick={() => onSearchChange(suggestion)}
+                              className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-[#B91C2B] hover:text-[#B91C2B] cursor-pointer"
+                            >
+                              {suggestion}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="mt-6 space-y-8">
+                    {showStoresSection && (
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+                            Stores ({storeTotalCount})
+                          </h2>
+                          {searchType === 'all' && storeTotalCount > activeStoresList.length && (
+                            <button
+                              type="button"
+                              onClick={() => onSearchTypeChange('stores')}
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-[#B91C2B] hover:underline cursor-pointer"
+                            >
+                              <span>View matching stores</span>
+                              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="mt-3.5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                          {activeStoresList.map((store) => (
+                            <BrandShowcaseCard
+                              key={store.id}
+                              store={store}
+                              categoryIcon={CATEGORY_ICON_MAP[store.category] || Store}
+                              onVisitStorefront={onVisitStorefront}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {showProductsSection && (
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+                            Products ({productTotalCount})
+                          </h2>
+                        </div>
+                        <div className="mt-3.5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-5 lg:grid-cols-4">
+                          {activeProductsList.map(renderProductCard)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
+            )
+          ) : filteredProducts.length === 0 ? (
             <div className="mt-8 rounded-2xl border border-slate-200 bg-slate-50 p-10 text-center">
               <Search className="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
               <p className="mt-3 text-sm font-semibold text-slate-900">No matching products found</p>
@@ -1037,150 +1472,97 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
             </div>
           )}
         </section>
-      )}
+        );
+      })()}
 
       {/* =================================================================== */}
-      {/* VIEW 3: STORES DIRECTORY & SUBDOMAIN ROUTING                        */}
+      {/* VIEW 3: DISCOVER STORES (BRAND-FOCUSED STOREFRONT SHOWCASE)         */}
       {/* =================================================================== */}
       {mode === 'stores' && (
         <section className="mx-auto max-w-7xl px-4 py-6 md:px-6 md:py-8">
-          <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 md:flex-row md:items-end">
+          <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end">
             <div>
-              <p className="text-xs font-semibold text-[#B91C2B]">PNG Storefront Directory</p>
               <h1
-                className="mt-1 text-2xl font-bold tracking-tight text-slate-900"
+                className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[28px]"
                 style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
               >
-                Independent Seller Storefronts
+                Discover Stores
               </h1>
-              <p className="mt-1 text-xs text-slate-600">
-                Every merchant operates a dedicated storefront at{' '}
-                <span className="font-mono text-slate-900">{'{seller-slug}'}.kinamall.com</span>
+              <p className="mt-1.5 max-w-2xl text-xs text-slate-600 sm:text-sm">
+                Explore brands, shop independent businesses and find something you love on KinaMall.
               </p>
             </div>
             <button
               type="button"
               onClick={onOpenOnboarding}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#B91C2B] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#991522] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[#B91C2B] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#991522] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B91C2B] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Store className="h-4 w-4" aria-hidden="true" />
-              Register New Storefront
+              <span>Register Your Store</span>
             </button>
           </div>
 
-          {/* Live Subdomain / Custom Domain Resolution Strip */}
-          <form
-            onSubmit={handleHostSubmit}
-            className="mt-5 flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 md:flex-row md:items-center"
-          >
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
-              <Globe className="h-4 w-4 text-[#B91C2B] shrink-0" aria-hidden="true" />
-              <span>Resolve incoming subdomain or custom domain:</span>
+          {publicStoresLoading && publicStores.length === 0 ? (
+            <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 animate-pulse"
+                >
+                  <div className="aspect-[16/9] w-full rounded-xl bg-slate-100" />
+                  <div className="mt-4 flex items-center gap-3">
+                    <div className="h-12 w-12 rounded-xl bg-slate-100" />
+                    <div className="flex-1 space-y-2">
+                      <div className="h-3.5 w-2/3 rounded bg-slate-100" />
+                      <div className="h-3 w-1/2 rounded bg-slate-100" />
+                    </div>
+                  </div>
+                  <div className="mt-4 h-8 rounded-lg bg-slate-100" />
+                </div>
+              ))}
             </div>
-            <div className="flex flex-1 gap-2 md:max-w-lg">
-              <input
-                type="text"
-                value={hostInput}
-                onChange={(e) => setHostInput(e.target.value)}
-                placeholder="kora-atelier.kinamall.com or shop.voltlab.audio"
-                aria-label="Subdomain or custom domain"
-                className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900"
-              />
+          ) : publicStoresError && publicStores.length === 0 ? (
+            <div className="mt-8 rounded-2xl border border-rose-200 bg-rose-50/70 p-8 text-center">
+              <p className="text-sm font-semibold text-slate-900">{publicStoresError}</p>
+              {onRetryLoadStores && (
+                <button
+                  type="button"
+                  onClick={onRetryLoadStores}
+                  className="mt-3 inline-flex min-h-[38px] items-center rounded-lg bg-[#B91C2B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991522] cursor-pointer"
+                >
+                  Retry Loading Stores
+                </button>
+              )}
+            </div>
+          ) : publicStores.length === 0 ? (
+            <div className="mt-8 rounded-2xl border border-slate-200 bg-slate-50 p-10 text-center">
+              <Store className="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
+              <p className="mt-3 text-sm font-semibold text-slate-900">
+                No active stores available right now
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Check back soon or launch your own independent storefront on KinaMall.
+              </p>
               <button
-                type="submit"
-                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+                type="button"
+                onClick={onOpenOnboarding}
+                className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#B91C2B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#991522] cursor-pointer"
               >
-                Resolve &amp; Open
+                Register Your Store
               </button>
             </div>
-          </form>
-          {resolveFeedback && (
-            <p role="alert" className="mt-2 text-xs font-medium text-[#B91C2B]">
-              {resolveFeedback}
-            </p>
+          ) : (
+            <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {publicStores.map((store) => (
+                <BrandShowcaseCard
+                  key={store.id}
+                  store={store}
+                  categoryIcon={CATEGORY_ICON_MAP[store.category] || Store}
+                  onVisitStorefront={onVisitStorefront}
+                />
+              ))}
+            </div>
           )}
-
-          <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
-            {activeTenants.map((tenant) => {
-              const theme = THEME_PRESETS[tenant.publishedConfig.themeId];
-              const plan = PLAN_ENTITLEMENTS[tenant.plan];
-              const storeProducts = products.filter(
-                (p) => p.sellerId === tenant.id && p.moderationStatus === 'approved'
-              );
-              return (
-                <article
-                  key={tenant.id}
-                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="flex items-center gap-3">
-                        <span
-                          style={{ backgroundColor: tenant.publishedConfig.colors.accent }}
-                          className="flex h-11 w-11 items-center justify-center rounded-xl text-xs font-bold text-white shrink-0"
-                        >
-                          {tenant.publishedConfig.brandMarkText}
-                        </span>
-                        <div>
-                          <h2 className="text-base font-bold text-slate-900">{tenant.name}</h2>
-                          <p className="font-mono text-xs text-slate-500">
-                            {tenant.slug}.kinamall.com
-                            {tenant.customDomain.domain && tenant.customDomain.status === 'verified'
-                              ? ` · ${tenant.customDomain.domain}`
-                              : ''}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="tabular-nums text-xs font-semibold text-slate-700">
-                        {storeProducts.length} items
-                      </span>
-                    </div>
-
-                    <p className="mt-4 text-sm text-slate-600">{tenant.publishedConfig.tagline}</p>
-
-                    <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                        {tenant.location}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{tenant.category}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{theme?.name || 'Standard'}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{plan.name}</span>
-                    </div>
-                  </div>
-
-                  <div className="mt-6 flex flex-wrap items-center gap-2.5 border-t border-slate-100 pt-4">
-                    <button
-                      type="button"
-                      onClick={() => onVisitStorefront(tenant.slug)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#B91C2B] px-4 py-2 text-xs font-medium text-white hover:bg-[#991522] whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      Visit Storefront
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedSellerProfile(tenant)}
-                      className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      Seller Profile
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenStudio(tenant.slug)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <Paintbrush className="h-3.5 w-3.5" aria-hidden="true" />
-                      Store Builder
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
         </section>
       )}
 
@@ -1208,7 +1590,7 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
                     type="button"
                     onClick={() => {
                       const slug = selectedProduct.sellerSlug;
-                      setSelectedProduct(null);
+                      closeProductDetail();
                       onVisitStorefront(slug);
                     }}
                     className="text-xs font-semibold text-[#B91C2B] hover:underline cursor-pointer"
@@ -1217,7 +1599,7 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSelectedProduct(null)}
+                    onClick={closeProductDetail}
                     aria-label="Close product details"
                     className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 cursor-pointer"
                   >
@@ -1285,7 +1667,7 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
                   disabled={selectedProduct.stock === 0}
                   onClick={() => {
                     onAddToCart(selectedProduct);
-                    setSelectedProduct(null);
+                    closeProductDetail();
                   }}
                   className="flex-1 min-h-[42px] rounded-lg bg-[#B91C2B] px-4 text-sm font-semibold text-white hover:bg-[#991522] disabled:opacity-40 cursor-pointer"
                 >

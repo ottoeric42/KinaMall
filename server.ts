@@ -43,6 +43,7 @@ import {
   isProductDiscoverable,
   sortProductsByMode,
 } from './src/lib/discovery.ts';
+import { queryPublicDiscoverStores, queryPublicGlobalSearch } from './server/publicDiscovery.ts';
 import type {
   DiscoverySortMode,
   MarketplaceCategory,
@@ -1481,6 +1482,7 @@ export function createApiApp(): express.Express {
         const tenant = db.tenants.find((t) => t.slug === req.params.slug);
         if (!tenant) return;
 
+        const previousTagline = tenant.publishedConfig.tagline;
         const validated = enforcePlanAndSanitizeConfig(
           tenant.draftConfig,
           tenant.draftConfig,
@@ -1488,6 +1490,9 @@ export function createApiApp(): express.Express {
         );
         tenant.draftConfig = validated;
         tenant.publishedConfig = structuredClone(validated);
+        if (validated.tagline && validated.tagline !== previousTagline) {
+          tenant.description = validated.tagline;
+        }
         tenant.hasUnpublishedChanges = false;
         tenant.updatedAt = new Date().toISOString();
         updatedTenant = tenant;
@@ -1808,6 +1813,56 @@ export function createApiApp(): express.Express {
   // ===========================================================================
   // SHARED MARKETPLACE CATALOG & MULTI-SELLER CHECKOUT
   // ===========================================================================
+
+  app.get(
+    '/api/public/stores',
+    asyncRoute(async (req, res) => {
+      const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+      const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+      const location = typeof req.query.location === 'string' ? req.query.location : undefined;
+      const rawLimit = Number(req.query.limit);
+      const rawOffset = Number(req.query.offset);
+      const result = await queryPublicDiscoverStores({
+        q,
+        category,
+        location,
+        limit: Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined,
+        offset: Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : undefined,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    })
+  );
+
+  app.get(
+    '/api/public/search',
+    asyncRoute(async (req, res) => {
+      const q = typeof req.query.q === 'string' ? req.query.q : '';
+      const rawType = typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : 'all';
+      const type = rawType === 'products' || rawType === 'stores' ? rawType : 'all';
+      const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+      const location = typeof req.query.location === 'string' ? req.query.location : undefined;
+      const rawSort = typeof req.query.sort === 'string' ? req.query.sort.trim() : 'featured';
+      const sort: DiscoverySortMode =
+        rawSort === 'trending' || rawSort === 'newest' || rawSort === 'bestsellers'
+          ? rawSort
+          : 'featured';
+      const rawLimitProducts = Number(req.query.limitProducts ?? req.query.limit);
+      const rawLimitStores = Number(req.query.limitStores ?? req.query.limit);
+
+      const result = await queryPublicGlobalSearch({
+        q,
+        type,
+        category,
+        location,
+        sort,
+        limitProducts: Number.isFinite(rawLimitProducts) ? rawLimitProducts : undefined,
+        limitStores: Number.isFinite(rawLimitStores) ? rawLimitStores : undefined,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    })
+  );
 
   app.get(
     '/api/marketplace/discovery',

@@ -290,3 +290,34 @@ export interface TenantResolutionResponse {
     customDomainVerified: boolean;
   }>;
 }
+
+export type SearchResultTypeFilter = 'all' | 'products' | 'stores';
+
+export interface PublicDiscoverStore {
+  id: string;
+  slug: string;
+  name: string;
+  category: MarketplaceCategory;
+  location: string;
+  plan: SubscriptionPlan;
+  verified: boolean;
+  description: string;
+  tagline: string;
+  logoImageUrl: string;
+  bannerImageUrl: string;
+  brandMarkText: string;
+  accentColor: string;
+  activeProductCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GlobalSearchResponse {
+  query: string;
+  products: Product[];
+  stores: PublicDiscoverStore[];
+  productTotal: number;
+  storeTotal: number;
+  suggestions: string[];
+}
+

@@ -39,6 +39,7 @@ interface CustomerAccountViewProps {
   products: Product[];
   orders: Order[];
   initialAuthMode?: 'login' | 'register';
+  initialRegisterRole?: 'customer' | 'seller';
   authModeRequestKey?: number;
   onAuthSuccess: (token: string, user: PublicUser, createdTenant?: SellerTenant, createdProduct?: Product) => void;
   onUserUpdated: (user: PublicUser) => void;
@@ -56,6 +57,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   products,
   orders: allOrders,
   initialAuthMode = 'login',
+  initialRegisterRole = 'customer',
   authModeRequestKey = 0,
   onAuthSuccess,
   onUserUpdated,
@@ -65,7 +67,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   onNavigateTab,
 }) => {
   const [authMode, setAuthMode] = useState<'login' | 'register'>(initialAuthMode);
-  const [registerRole, setRegisterRole] = useState<'customer' | 'seller'>('customer');
+  const [registerRole, setRegisterRole] = useState<'customer' | 'seller'>(initialRegisterRole);
   const [rememberMe, setRememberMe] = useState<boolean>(() => getRememberMePreference());
   const [rememberedUser, setRememberedUser] = useState<RememberedUserProfile | null>(() =>
     getRememberedUser()
@@ -95,7 +97,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   useEffect(() => {
     setAuthMode(initialAuthMode);
     if (initialAuthMode === 'register') {
-      setRegisterRole('customer');
+      setRegisterRole(initialRegisterRole);
     } else {
       const saved = getRememberedUser();
       setRememberedUser(saved);
@@ -105,7 +107,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
     }
     setAuthError(null);
     setAuthSuccess(null);
-  }, [initialAuthMode, authModeRequestKey]);
+  }, [initialAuthMode, initialRegisterRole, authModeRequestKey]);
 
   useEffect(() => {
     if (!currentUser && authMode === 'login') {
