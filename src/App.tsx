@@ -12,6 +12,7 @@ import { SellerOnboardingModal } from './components/SellerOnboardingModal.tsx';
 import { StorefrontRenderer } from './components/StorefrontRenderer.tsx';
 import { ThemeCustomizerStudio } from './components/ThemeCustomizerStudio.tsx';
 import {
+  adaptiveAuthStorage,
   getBrowserSupabaseClient,
   getRememberMePreference,
   saveRememberedUser,
@@ -33,6 +34,7 @@ import type {
 type AppViewContext = 'marketplace' | 'storefront';
 
 const CART_STORAGE_KEY = 'kinamall_shared_cart_v1';
+const AUTH_TOKEN_STORAGE_KEY = 'kinamall_auth_token_v1';
 
 const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   commissionRatePct: 5,
@@ -461,6 +463,31 @@ export default function App() {
   }, []);
 
   // Supabase Auth session listener & persistence across page refreshes / browser reopen
+  // Restore stored KinaMall session token (including admin and customer sessions) on mount
+  useEffect(() => {
+    const storedToken = adaptiveAuthStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    if (storedToken && !authToken) {
+      fetch('/api/auth/me', {
+        headers: { Authorization: `Bearer ${storedToken}` },
+      })
+        .then(async (res) => {
+          if (res.ok) {
+            const data = await res.json();
+            if (data.user) {
+              setAuthToken(storedToken);
+              setCurrentUser(data.user);
+            }
+          } else if (res.status === 401) {
+            adaptiveAuthStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+          }
+        })
+        .catch(() => {
+          // Graceful recovery from temporary network interruption: keep stored token
+        });
+    }
+  }, [authToken]);
+
+  // Supabase Auth session listener & automatic token refresh across page refreshes / browser reopens
   useEffect(() => {
     const supabase = getBrowserSupabaseClient();
     if (!supabase) return;
@@ -483,6 +510,7 @@ export default function App() {
           if (data.token && data.user) {
             setAuthToken(data.token);
             setCurrentUser(data.user);
+            adaptiveAuthStorage.setItem(AUTH_TOKEN_STORAGE_KEY, data.token);
             if (getRememberMePreference()) {
               saveRememberedUser(data.user);
             }
@@ -498,7 +526,10 @@ export default function App() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
-      if (event === 'SIGNED_IN' && session) {
+      if (
+        (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') &&
+        session
+      ) {
         try {
           const res = await fetch('/api/auth/supabase-session', {
             method: 'POST',
@@ -512,15 +543,17 @@ export default function App() {
             if (data.token && data.user) {
               setAuthToken(data.token);
               setCurrentUser(data.user);
+              adaptiveAuthStorage.setItem(AUTH_TOKEN_STORAGE_KEY, data.token);
               if (getRememberMePreference()) {
                 saveRememberedUser(data.user);
               }
             }
           }
         } catch {
-          // Ignore
+          // Ignore transient network errors during token refresh
         }
       } else if (event === 'SIGNED_OUT') {
+        adaptiveAuthStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
         setAuthToken(null);
         setCurrentUser(null);
       }
@@ -832,6 +865,7 @@ export default function App() {
     setPendingSetupStoreIntent(false);
     setAuthToken(token);
     setCurrentUser(user);
+    adaptiveAuthStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
     if (getRememberMePreference()) {
       saveRememberedUser(user);
     }
@@ -870,6 +904,7 @@ export default function App() {
 
   const handleAdminAuthenticated = async (token: string) => {
     setAuthToken(token);
+    adaptiveAuthStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
     try {
       const res = await fetch('/api/auth/me', {
         headers: { Authorization: `Bearer ${token}` },
@@ -892,6 +927,7 @@ export default function App() {
         // Ignore signout error
       }
     }
+    adaptiveAuthStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
     setPendingSetupStoreIntent(false);
     setAuthToken(null);
     setCurrentUser(null);
@@ -1190,6 +1226,7 @@ export default function App() {
                   refreshMarketplaceData().catch(() => {});
                 }}
                 onOpenStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
+                onLogout={handleLogout}
               />
             )}
           </main>

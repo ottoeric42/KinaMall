@@ -28,6 +28,7 @@ interface AdminConsoleViewProps {
   onAdminAuthenticated: (token: string) => void;
   onDataMutated: () => void;
   onOpenStorefront: (slug: string) => void;
+  onLogout: () => void;
 }
 
 type AdminTab = 'overview' | 'sellers' | 'customers' | 'moderation' | 'orders' | 'reports' | 'config';
@@ -60,6 +61,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   onAdminAuthenticated,
   onDataMutated,
   onOpenStorefront,
+  onLogout,
 }) => {
   const isAdmin = Boolean(authToken && currentUser?.role === 'admin');
 
@@ -347,6 +349,13 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             Marketplace Governance &amp; Multi-Tenant Operations
           </h1>
         </div>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0 cursor-pointer"
+        >
+          Log Out
+        </button>
       </div>
 
       <div className="mt-5 flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1">

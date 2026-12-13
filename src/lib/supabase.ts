@@ -90,7 +90,7 @@ export function clearRememberedUser(): void {
   }
 }
 
-const adaptiveAuthStorage = {
+export const adaptiveAuthStorage = {
   getItem(key: string): string | null {
     if (typeof window === 'undefined') return null;
     try {
