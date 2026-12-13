@@ -27,6 +27,7 @@ export type MarketplaceSectionTab =
   | 'search'
   | 'stores'
   | 'account'
+  | 'edit-profile'
   | 'seller'
   | 'builder'
   | 'admin';
@@ -645,7 +646,8 @@ export const MarketplaceHeader: React.FC<MarketplaceHeaderProps> = ({
               onClick={() => handleAuthNav('login')}
               aria-label={currentUser ? `Signed in as ${currentUser.fullName}` : 'Log in'}
               className={`flex min-h-[40px] flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'account' && (authMode !== 'register' || Boolean(currentUser))
+                activeTab === 'edit-profile' ||
+                (activeTab === 'account' && (authMode !== 'register' || Boolean(currentUser)))
                   ? 'bg-white/20 text-white'
                   : 'text-white hover:bg-white/15'
               }`}

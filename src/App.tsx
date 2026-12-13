@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Globe, Paintbrush } from 'lucide-react';
 import { AdminConsoleView } from './components/AdminConsoleView.tsx';
 import { CartCheckoutDrawer } from './components/CartCheckoutDrawer.tsx';
-import { CustomerAccountView } from './components/CustomerAccountView.tsx';
+import { CustomerAccountView, type AccountTab } from './components/CustomerAccountView.tsx';
+import { EditProfileView } from './components/EditProfileView.tsx';
 import { MarketplaceHeader, type MarketplaceSectionTab } from './components/MarketplaceHeader.tsx';
 import { MarketplaceHome } from './components/MarketplaceHome.tsx';
 import { MobileBottomNav } from './components/MobileBottomNav.tsx';
@@ -17,6 +18,7 @@ import {
   getRememberMePreference,
   saveRememberedUser,
 } from './lib/supabase.ts';
+import type { ExtendedProfileState } from './types/profile.ts';
 import type {
   CartItem,
   DiscoverySortMode,
@@ -48,6 +50,7 @@ const VALID_TABS = new Set<MarketplaceSectionTab>([
   'search',
   'stores',
   'account',
+  'edit-profile',
   'seller',
   'builder',
   'admin',
@@ -148,6 +151,9 @@ function parseLocationRoute(pathname: string, search: string): ParsedLocationRou
   }
 
   if (head === 'account') {
+    if (sub === 'edit') {
+      return { tab: 'edit-profile' };
+    }
     const modeParam = params.get('mode');
     return {
       tab: 'account',
@@ -218,6 +224,8 @@ function buildMarketplacePath(options: {
     case 'account':
       if (isSignedIn) return '/account';
       return authMode === 'register' ? '/register' : '/login';
+    case 'edit-profile':
+      return '/account/edit';
     case 'seller':
       return sellerSlug ? `/seller/${encodeURIComponent(sellerSlug)}` : '/seller';
     case 'builder':
@@ -285,6 +293,11 @@ export default function App() {
   );
   const [pendingSetupStoreIntent, setPendingSetupStoreIntent] = useState(false);
   const [authModeRequestKey, setAuthModeRequestKey] = useState(0);
+  const [accountSubTab, setAccountSubTab] = useState<AccountTab>('orders');
+  const [accountSubTabRequestKey, setAccountSubTabRequestKey] = useState(0);
+  const [extendedProfilesByUserId, setExtendedProfilesByUserId] = useState<
+    Record<string, ExtendedProfileState>
+  >({});
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -600,6 +613,9 @@ export default function App() {
     } else if (activeTab === 'builder' && activeStudioTenant) {
       document.title = `${activeStudioTenant.name} Store Builder — KinaMall`;
       manifestLink.href = `/api/tenants/${activeStudioTenant.slug}/manifest.webmanifest`;
+    } else if (activeTab === 'edit-profile') {
+      document.title = 'Edit Profile — KinaMall';
+      manifestLink.href = '/manifest.webmanifest';
     } else {
       document.title = 'KinaMall — E-commerce for All';
       manifestLink.href = '/manifest.webmanifest';
@@ -929,6 +945,8 @@ export default function App() {
     }
     adaptiveAuthStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
     setPendingSetupStoreIntent(false);
+    setExtendedProfilesByUserId({});
+    setAccountSubTab('orders');
     setAuthToken(null);
     setCurrentUser(null);
   };
@@ -1159,8 +1177,13 @@ export default function App() {
                 products={products}
                 orders={orders}
                 tenants={tenants}
+                avatarUrl={
+                  currentUser ? extendedProfilesByUserId[currentUser.id]?.avatarUrl ?? null : null
+                }
                 initialAuthMode={preferredAuthMode}
                 authModeRequestKey={authModeRequestKey}
+                initialAccountTab={accountSubTab}
+                accountTabRequestKey={accountSubTabRequestKey}
                 setupStorePrompt={pendingSetupStoreIntent && !currentUser}
                 onAuthSuccess={handleAuthSuccess}
                 onUserUpdated={(updatedUser) => {
@@ -1173,9 +1196,41 @@ export default function App() {
                 onAddToCart={handleAddToCart}
                 onToggleSaveProduct={handleToggleSaveProduct}
                 onNavigateTab={navigateToMarketplaceTab}
+                onEditProfile={() => navigateToMarketplaceTab('edit-profile')}
                 onSetupStore={openSellerOnboardingFlow}
                 onOpenSellerStore={navigateToSellerDashboard}
                 onVisitStorefront={(slug) => navigateToStorefront(slug, 'subdomain')}
+              />
+            )}
+
+            {activeTab === 'edit-profile' && (
+              <EditProfileView
+                currentUser={currentUser}
+                authToken={authToken}
+                extendedProfile={
+                  currentUser ? extendedProfilesByUserId[currentUser.id] ?? null : null
+                }
+                onProfileSaved={(updatedUser, nextExtended) => {
+                  setCurrentUser(updatedUser);
+                  if (getRememberMePreference()) {
+                    saveRememberedUser(updatedUser);
+                  }
+                  setExtendedProfilesByUserId((prev) => ({
+                    ...prev,
+                    [updatedUser.id]: nextExtended,
+                  }));
+                }}
+                onBackToAccount={() => {
+                  setAccountSubTab('orders');
+                  setAccountSubTabRequestKey((prev) => prev + 1);
+                  navigateToMarketplaceTab('account');
+                }}
+                onGoToSettings={() => {
+                  setAccountSubTab('settings');
+                  setAccountSubTabRequestKey((prev) => prev + 1);
+                  navigateToMarketplaceTab('account');
+                }}
+                onRequireLogin={() => navigateToAuthMode('login', false)}
               />
             )}
 

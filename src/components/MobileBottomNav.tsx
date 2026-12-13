@@ -74,7 +74,11 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           type="button"
           onClick={() => onNavigate('account')}
           className={`flex h-full flex-col items-center justify-center gap-0.5 px-0.5 cursor-pointer ${
-            activeTab === 'account' || activeTab === 'seller' || activeTab === 'builder' || activeTab === 'admin'
+            activeTab === 'account' ||
+            activeTab === 'edit-profile' ||
+            activeTab === 'seller' ||
+            activeTab === 'builder' ||
+            activeTab === 'admin'
               ? 'text-[#B91C2B]'
               : 'text-slate-600'
           }`}

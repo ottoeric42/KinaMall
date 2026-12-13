@@ -40,8 +40,11 @@ interface CustomerAccountViewProps {
   tenants: SellerTenant[];
   products: Product[];
   orders: Order[];
+  avatarUrl?: string | null;
   initialAuthMode?: 'login' | 'register';
   authModeRequestKey?: number;
+  initialAccountTab?: AccountTab;
+  accountTabRequestKey?: number;
   setupStorePrompt?: boolean;
   onAuthSuccess: (token: string, user: PublicUser, createdTenant?: SellerTenant, createdProduct?: Product) => void;
   onUserUpdated: (user: PublicUser) => void;
@@ -49,12 +52,23 @@ interface CustomerAccountViewProps {
   onAddToCart: (product: Product) => void;
   onToggleSaveProduct: (productId: string) => void;
   onNavigateTab: (tab: MarketplaceSectionTab) => void;
+  onEditProfile: () => void;
   onSetupStore: () => void;
   onOpenSellerStore: (slug: string) => void;
   onVisitStorefront: (slug: string) => void;
 }
 
-type AccountTab = 'orders' | 'saved' | 'profile' | 'settings';
+export type AccountTab = 'orders' | 'saved' | 'profile' | 'settings';
+
+function isSafeAvatarSrc(src?: string | null): src is string {
+  if (!src) return false;
+  return (
+    src.startsWith('data:image/png;base64,') ||
+    src.startsWith('data:image/jpeg;base64,') ||
+    src.startsWith('data:image/webp;base64,') ||
+    src.startsWith('https://')
+  );
+}
 
 export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   currentUser,
@@ -62,8 +76,11 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   tenants,
   products,
   orders: allOrders,
+  avatarUrl = null,
   initialAuthMode = 'login',
   authModeRequestKey = 0,
+  initialAccountTab = 'orders',
+  accountTabRequestKey = 0,
   setupStorePrompt = false,
   onAuthSuccess,
   onUserUpdated,
@@ -71,6 +88,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   onAddToCart,
   onToggleSaveProduct,
   onNavigateTab,
+  onEditProfile,
   onSetupStore,
   onOpenSellerStore,
   onVisitStorefront,
@@ -121,9 +139,15 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
     }
   }, [currentUser, authMode]);
 
-  const [accountTab, setAccountTab] = useState<AccountTab>('orders');
+  const [accountTab, setAccountTab] = useState<AccountTab>(initialAccountTab);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [customerOrders, setCustomerOrders] = useState<Order[]>([]);
+
+  useEffect(() => {
+    if (accountTabRequestKey > 0) {
+      setAccountTab(initialAccountTab);
+    }
+  }, [initialAccountTab, accountTabRequestKey]);
 
   // Profile edit state
   const [editName, setEditName] = useState('');
@@ -862,9 +886,18 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
       {/* 1. Personal Profile Header */}
       <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-center">
         <div className="flex items-center gap-3.5">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#B91C2B] text-base font-bold text-white shadow-sm">
-            {userInitials}
-          </div>
+          {isSafeAvatarSrc(avatarUrl) ? (
+            <img
+              src={avatarUrl}
+              alt={`${currentUser.fullName} profile photo`}
+              referrerPolicy="no-referrer"
+              className="h-14 w-14 shrink-0 rounded-2xl border border-slate-200 object-cover shadow-sm"
+            />
+          ) : (
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#B91C2B] text-base font-bold text-white shadow-sm">
+              {userInitials}
+            </div>
+          )}
           <div>
             <h1 className="text-xl font-bold text-slate-900">{currentUser.fullName}</h1>
             <p className="text-xs text-slate-500">
@@ -881,7 +914,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setAccountTab('profile')}
+            onClick={onEditProfile}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
             <MapPin className="h-3.5 w-3.5" />
@@ -1268,9 +1301,18 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
           onSubmit={handleProfileSave}
           className="mt-6 max-w-xl space-y-4 rounded-2xl border border-slate-200 bg-white p-6"
         >
-          <h2 className="text-base font-bold text-slate-900">
-            {accountTab === 'profile' ? 'Profile & PNG Delivery Address' : 'Account Preferences'}
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-slate-900">
+              {accountTab === 'profile' ? 'Profile & PNG Delivery Address' : 'Account Preferences'}
+            </h2>
+            <button
+              type="button"
+              onClick={onEditProfile}
+              className="text-xs font-semibold text-[#B91C2B] hover:underline cursor-pointer"
+            >
+              Open Full Edit Profile &rarr;
+            </button>
+          </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-medium text-slate-700">Full Name</label>
