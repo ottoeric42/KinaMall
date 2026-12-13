@@ -848,12 +848,22 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   );
   const canOpenSellerDashboard = ownedTenants.length > 0 || currentUser.role === 'seller';
 
+  const userInitials = currentUser.fullName
+    ? currentUser.fullName
+        .split(' ')
+        .map((n) => n[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase()
+    : 'KM';
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 pb-24 md:px-6 md:py-8">
+      {/* 1. Personal Profile Header */}
       <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#B91C2B] text-white">
-            <User className="h-5 w-5" />
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#B91C2B] text-base font-bold text-white shadow-sm">
+            {userInitials}
           </div>
           <div>
             <h1 className="text-xl font-bold text-slate-900">{currentUser.fullName}</h1>
@@ -871,11 +881,11 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={onSetupStore}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#B91C2B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#991522] cursor-pointer"
+            onClick={() => setAccountTab('profile')}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
-            <Store className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Setup My Store</span>
+            <MapPin className="h-3.5 w-3.5" />
+            <span>Edit Profile</span>
           </button>
           {canOpenSellerDashboard && (
             <button
@@ -890,7 +900,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
               }}
               className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 cursor-pointer"
             >
-              Open Seller Dashboard
+              Seller Dashboard
             </button>
           )}
           {currentUser.role === 'admin' && (
@@ -899,7 +909,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
               onClick={() => onNavigateTab('admin')}
               className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 cursor-pointer"
             >
-              Open Admin Console
+              Admin Console
             </button>
           )}
           <button
@@ -913,7 +923,60 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
         </div>
       </div>
 
-      {/* Storefronts & Optional Seller Activation inside Universal Account */}
+      {/* 4. Compact Account Overview Summary Grid */}
+      <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div
+          onClick={() => setAccountTab('orders')}
+          className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-white p-4 transition-all hover:border-slate-300 hover:shadow-xs"
+        >
+          <div>
+            <p className="text-xs font-medium text-slate-500">My Orders</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">{customerOrders.length}</p>
+            <p className="mt-0.5 text-[11px] font-semibold text-[#B91C2B]">View order history &rarr;</p>
+          </div>
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-50 text-[#B91C2B]">
+            <Package className="h-5 w-5" />
+          </div>
+        </div>
+
+        <div
+          onClick={() => setAccountTab('saved')}
+          className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-white p-4 transition-all hover:border-slate-300 hover:shadow-xs"
+        >
+          <div>
+            <p className="text-xs font-medium text-slate-500">Saved Products</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">{savedProducts.length}</p>
+            <p className="mt-0.5 text-[11px] font-semibold text-[#B91C2B]">View wishlist &rarr;</p>
+          </div>
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-50 text-[#B91C2B]">
+            <Bookmark className="h-5 w-5" />
+          </div>
+        </div>
+
+        <div
+          onClick={() => {
+            if (ownedTenants.length > 0) {
+              onOpenSellerStore(ownedTenants[0].slug);
+            } else {
+              onSetupStore();
+            }
+          }}
+          className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-white p-4 transition-all hover:border-slate-300 hover:shadow-xs"
+        >
+          <div>
+            <p className="text-xs font-medium text-slate-500">My Stores</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">{ownedTenants.length}</p>
+            <p className="mt-0.5 text-[11px] font-semibold text-[#B91C2B]">
+              {ownedTenants.length > 0 ? 'Manage storefronts \u2192' : 'Setup My Store \u2192'}
+            </p>
+          </div>
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-50 text-[#B91C2B]">
+            <Store className="h-5 w-5" />
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Sell on KinaMall Section */}
       <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 sm:p-5">
         {ownedTenants.length > 0 ? (
           <div>
@@ -1001,10 +1064,10 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
       </div>
 
       {/* Sub-navigation */}
-      <div className="mt-5 flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1">
+      <div className="mt-5 flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1 overflow-x-auto">
         {(
           [
-            ['orders', 'Orders & Tracking', Package],
+            ['orders', `Orders & Tracking (${customerOrders.length})`, Package],
             ['saved', `Saved (${savedProducts.length})`, Bookmark],
             ['profile', 'Profile & Address', MapPin],
             ['settings', 'Account Settings', Settings],
@@ -1014,7 +1077,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
             key={id}
             type="button"
             onClick={() => setAccountTab(id)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold whitespace-nowrap cursor-pointer ${
               accountTab === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
             }`}
           >
@@ -1034,18 +1097,18 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
       {/* ORDERS & TRACKING */}
       {accountTab === 'orders' && (
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="space-y-3 lg:col-span-7">
+          <div className={`space-y-3 ${customerOrders.length === 0 ? 'lg:col-span-12' : 'lg:col-span-7'}`}>
             {customerOrders.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-8 text-center">
-                <Package className="mx-auto h-8 w-8 text-slate-400" />
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-10 text-center">
+                <Package className="mx-auto h-10 w-10 text-slate-400" />
                 <p className="mt-3 text-sm font-semibold text-slate-900">No orders placed yet</p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Orders placed while signed in appear here with live seller tracking.
+                  Your orders will appear here once you start shopping on KinaMall.
                 </p>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('home')}
-                  className="mt-4 rounded-lg bg-[#B91C2B] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+                  className="mt-4 rounded-lg bg-[#B91C2B] px-5 py-2.5 text-xs font-semibold text-white cursor-pointer"
                 >
                   Browse KinaMall
                 </button>
@@ -1093,53 +1156,55 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
             )}
           </div>
 
-          <div className="lg:col-span-5">
-            {selectedOrder ? (
-              <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900">
-                      Tracking #{selectedOrder.orderNumber}
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Deliver to {selectedOrder.customer.address}, {selectedOrder.customer.city}
-                    </p>
+          {customerOrders.length > 0 && (
+            <div className="lg:col-span-5">
+              {selectedOrder ? (
+                <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">
+                        Tracking #{selectedOrder.orderNumber}
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        Deliver to {selectedOrder.customer.address}, {selectedOrder.customer.city}
+                      </p>
+                    </div>
+                    <Truck className="h-5 w-5 text-[#B91C2B]" />
                   </div>
-                  <Truck className="h-5 w-5 text-[#B91C2B]" />
-                </div>
 
-                <div className="mt-4 space-y-3">
-                  {selectedOrder.trackingHistory.map((ev, idx) => (
-                    <div key={`${ev.status}-${idx}`} className="flex items-start gap-3 text-xs">
-                      <span className="mt-1 h-2 w-2 rounded-full bg-[#B91C2B] shrink-0" />
-                      <div>
-                        <p className="font-semibold text-slate-900">{ev.status}</p>
-                        <p className="text-slate-600">{ev.note}</p>
+                  <div className="mt-4 space-y-3">
+                    {selectedOrder.trackingHistory.map((ev, idx) => (
+                      <div key={`${ev.status}-${idx}`} className="flex items-start gap-3 text-xs">
+                        <span className="mt-1 h-2 w-2 rounded-full bg-[#B91C2B] shrink-0" />
+                        <div>
+                          <p className="font-semibold text-slate-900">{ev.status}</p>
+                          <p className="text-slate-600">{ev.note}</p>
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
 
-                <div className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-xs">
-                  <p className="font-semibold text-slate-900">Items</p>
-                  {selectedOrder.items.map((item) => (
-                    <div key={item.productId} className="flex justify-between text-slate-700">
-                      <span>
-                        {item.quantity}× {item.title}
-                      </span>
-                      <span className="tabular-nums font-medium">
-                        {formatKina(item.price * item.quantity)}
-                      </span>
-                    </div>
-                  ))}
+                  <div className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-xs">
+                    <p className="font-semibold text-slate-900">Items</p>
+                    {selectedOrder.items.map((item) => (
+                      <div key={item.productId} className="flex justify-between text-slate-700">
+                        <span>
+                          {item.quantity}× {item.title}
+                        </span>
+                        <span className="tabular-nums font-medium">
+                          {formatKina(item.price * item.quantity)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
-                Select an order to inspect itemized details and live tracking timeline.
-              </div>
-            )}
-          </div>
+              ) : (
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                  Select an order to inspect itemized details and live tracking timeline.
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
