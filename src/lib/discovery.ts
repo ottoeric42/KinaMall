@@ -173,7 +173,8 @@ export function buildDiscoverySections(params: {
   const featuredAll = eligible
     .filter((p) => p.featured)
     .sort((a, b) => parseTimestampMs(b.createdAt) - parseTimestampMs(a.createdAt));
-  const featured = (featuredAll.length > 0 ? featuredAll : eligible).slice(0, limit);
+  const featured =
+    featuredAll.length > 0 ? featuredAll : eligible.slice(0, Math.max(limit, 12));
 
   const trending = sortProductsByMode(eligible, 'trending', salesMap, nowMs).slice(0, limit);
   const newArrivals = sortProductsByMode(eligible, 'newest', salesMap, nowMs).slice(0, limit);

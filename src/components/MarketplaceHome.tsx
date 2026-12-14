@@ -64,11 +64,14 @@ import type {
   SearchResultTypeFilter,
   SellerTenant,
 } from '../types/storefront.ts';
+import { CategoryCarouselRow } from './CategoryCarouselRow.tsx';
 import { DiscoverStoreCard } from './DiscoverStoreCard.tsx';
 import { HowBuyingWorksSection } from './HowBuyingWorksSection.tsx';
 import { PaymentDeliveryStrip } from './PaymentDeliveryStrip.tsx';
+import { ProductCarouselRow } from './ProductCarouselRow.tsx';
 import { ProductVisual } from './ProductVisual.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
+import { StoreCarouselRow } from './StoreCarouselRow.tsx';
 import type { MarketplaceSectionTab } from './MarketplaceHeader.tsx';
 
 interface MarketplaceHomeProps {
@@ -162,13 +165,9 @@ const BrandShowcaseCard: React.FC<BrandShowcaseCardProps> = ({
   const hasUploadedCover = Boolean(uploadedCover && !coverFailed);
 
   return (
-    <article className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
-      <button
-        type="button"
-        onClick={() => onVisitStorefront(store.slug)}
-        aria-label={`Visit ${store.name}`}
-        className="relative aspect-[16/9] w-full overflow-hidden bg-slate-100 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B91C2B] cursor-pointer"
-      >
+    <article className="group relative flex flex-col justify-end overflow-hidden rounded-2xl border border-slate-200 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl min-h-[380px] sm:min-h-[410px]">
+      {/* Full Background Cover Image */}
+      <div className="absolute inset-0 h-full w-full overflow-hidden bg-slate-900">
         {hasUploadedCover ? (
           <img
             src={uploadedCover}
@@ -176,93 +175,91 @@ const BrandShowcaseCard: React.FC<BrandShowcaseCardProps> = ({
             referrerPolicy="no-referrer"
             loading="lazy"
             onError={() => setCoverFailed(true)}
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-100 via-stone-100 to-slate-200/80 px-4 text-slate-500">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200/80 bg-white/80 text-slate-400">
-              <Store className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <span className="max-w-full truncate text-xs font-medium text-slate-500">
-              {store.name}
-            </span>
+          <div
+            style={{
+              background: `linear-gradient(135deg, ${accentColor} 0%, #0F172A 100%)`,
+            }}
+            className="flex h-full w-full items-center justify-center text-white"
+          >
+            <Store className="h-12 w-12 opacity-80" aria-hidden="true" />
           </div>
         )}
-      </button>
+      </div>
 
-      <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white">
-              {uploadedLogo && !logoFailed ? (
-                <img
-                  src={uploadedLogo}
-                  alt={`${store.name} logo`}
-                  referrerPolicy="no-referrer"
-                  onError={() => setLogoFailed(true)}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
+      {/* Subtle Dark Gradient Overlay */}
+      <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/70 to-slate-950/25 transition-opacity duration-300 group-hover:opacity-95" />
+
+      {/* Overlay Store Information & Visit Store Button */}
+      <div className="relative z-10 flex flex-col justify-end p-5 text-white">
+        <div className="flex items-center gap-3">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/20 bg-white/10 backdrop-blur-md shadow-md">
+            {uploadedLogo && !logoFailed ? (
+              <img
+                src={uploadedLogo}
+                alt={`${store.name} logo`}
+                referrerPolicy="no-referrer"
+                onError={() => setLogoFailed(true)}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span
+                style={{ backgroundColor: accentColor }}
+                className="flex h-full w-full items-center justify-center text-xs font-bold tracking-wide text-white"
+              >
+                {initials}
+              </span>
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h2 className="truncate text-base font-bold tracking-tight text-white drop-shadow-sm">
+                {store.name}
+              </h2>
+              {isVerified && (
                 <span
-                  style={{ backgroundColor: accentColor }}
-                  className="flex h-full w-full items-center justify-center text-xs font-bold tracking-wide text-white"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/30 backdrop-blur-xs"
+                  title="Verified KinaMall Seller"
                 >
-                  {initials}
+                  <CheckCircle2 className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                  <span>Verified</span>
                 </span>
               )}
             </div>
-
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <h2 className="truncate text-base font-bold tracking-tight text-slate-900">
-                  {store.name}
-                </h2>
-                {isVerified && (
-                  <span
-                    className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20"
-                    title="Verified KinaMall Seller"
-                  >
-                    <CheckCircle2 className="h-3 w-3 text-emerald-600" aria-hidden="true" />
-                    <span>Verified</span>
-                  </span>
-                )}
-              </div>
-              <p className="mt-0.5 text-xs font-medium text-slate-500 tabular-nums">
-                {store.activeProductCount}{' '}
-                {store.activeProductCount === 1 ? 'active product' : 'active products'}
-              </p>
-            </div>
+            <p className="mt-0.5 text-xs font-medium text-slate-300 tabular-nums drop-shadow-xs">
+              {store.slug}.kinamall.com · {store.activeProductCount}{' '}
+              {store.activeProductCount === 1 ? 'active product' : 'active products'}
+            </p>
           </div>
+        </div>
 
-          <p className="mt-3 line-clamp-2 min-h-[2.45rem] text-xs leading-relaxed text-slate-600">
-            {description}
-          </p>
+        <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-slate-200/90 drop-shadow-xs">
+          {description}
+        </p>
 
-          <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-slate-100 pt-3 text-xs text-slate-500">
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <CategoryIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-              <span className="truncate">{store.category}</span>
-            </span>
-            {store.location?.trim() && (
-              <>
-                <span aria-hidden="true" className="text-slate-300">
-                  ·
-                </span>
-                <span className="inline-flex min-w-0 items-center gap-1">
-                  <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                  <span className="truncate">{store.location}</span>
-                </span>
-              </>
-            )}
-          </div>
+        <div className="mt-3.5 flex items-center gap-1.5 border-t border-white/15 pt-3 text-[11px] font-medium text-slate-300 min-w-0 drop-shadow-xs">
+          <CategoryIcon className="h-3.5 w-3.5 shrink-0 text-red-400" aria-hidden="true" />
+          <span className="truncate">{store.category}</span>
+          {store.location?.trim() && (
+            <>
+              <span aria-hidden="true" className="text-white/40">
+                |
+              </span>
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-red-400" aria-hidden="true" />
+              <span className="truncate">{store.location}</span>
+            </>
+          )}
         </div>
 
         <button
           type="button"
           onClick={() => onVisitStorefront(store.slug)}
-          className="mt-4 inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#B91C2B] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#991522] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B91C2B] cursor-pointer"
+          className="mt-4 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-[#B91C2B] px-4 py-2.5 text-xs font-semibold text-white shadow-lg transition-all hover:bg-[#991522] hover:shadow-red-900/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white cursor-pointer"
         >
-          <span>Visit Store</span>
+          <span>Visit Storefront</span>
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
@@ -396,10 +393,8 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
     };
   }, [locationMenuOpen]);
 
-  const displayedHomeCategories = useMemo(
-    () => (showAllHomeCategories ? MARKETPLACE_CATEGORIES : MARKETPLACE_CATEGORIES.slice(0, 8)),
-    [showAllHomeCategories]
-  );
+  const homeCategoryRow1 = useMemo(() => MARKETPLACE_CATEGORIES.slice(0, 13), []);
+  const homeCategoryRow2 = useMemo(() => MARKETPLACE_CATEGORIES.slice(13), []);
 
   const searchBarCategories = useMemo(() => {
     const initial = MARKETPLACE_CATEGORIES.slice(0, 8);
@@ -444,6 +439,16 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
         limit: 8,
       }),
     [products, tenants, orders]
+  );
+
+  const featuredSplitIndex = Math.ceil(discoverySections.featured.length / 2);
+  const featuredRow1 = useMemo(
+    () => discoverySections.featured.slice(0, featuredSplitIndex),
+    [discoverySections.featured, featuredSplitIndex]
+  );
+  const featuredRow2 = useMemo(
+    () => discoverySections.featured.slice(featuredSplitIndex),
+    [discoverySections.featured, featuredSplitIndex]
   );
 
   const filteredProducts = useMemo(() => {
@@ -682,7 +687,7 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
             </div>
           </section>
 
-          {/* Shop by Category — First 8 on Homepage with View All Categories toggle */}
+          {/* Shop by Category — Dynamic Two-Row Carousel with View All Categories toggle */}
           <section className="mx-auto max-w-7xl px-4 py-8 md:px-6">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <h2
@@ -700,7 +705,7 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
                 >
                   <span>
                     {showAllHomeCategories
-                      ? 'Show Top 8 Categories'
+                      ? 'Show Category Carousel'
                       : `View All Categories (${MARKETPLACE_CATEGORIES.length})`}
                   </span>
                   {showAllHomeCategories ? (
@@ -722,38 +727,67 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-4 gap-2 sm:gap-3 lg:grid-cols-8">
-              {displayedHomeCategories.map((cat) => {
-                const Icon = CATEGORY_ICON_MAP[cat.id];
-                const isSelected = selectedCategory === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectCategory(cat.id);
-                      onNavigateTab('search');
-                    }}
-                    className={`flex h-full min-h-[92px] flex-col items-center justify-start rounded-xl border px-1.5 py-2.5 text-center transition-colors sm:p-3 cursor-pointer ${
-                      isSelected
-                        ? 'border-[#B91C2B] bg-red-50 text-[#B91C2B]'
-                        : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-slate-300 hover:bg-white'
-                    }`}
-                  >
-                    <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${
-                        isSelected ? 'bg-[#B91C2B] text-white' : 'bg-white text-[#B91C2B] border border-slate-200'
+            {showAllHomeCategories ? (
+              <div className="mt-4 grid grid-cols-4 gap-2 sm:gap-3 lg:grid-cols-8">
+                {MARKETPLACE_CATEGORIES.map((cat) => {
+                  const Icon = CATEGORY_ICON_MAP[cat.id];
+                  const isSelected = selectedCategory === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectCategory(cat.id);
+                        onNavigateTab('search');
+                      }}
+                      className={`flex h-full min-h-[92px] flex-col items-center justify-start rounded-xl border px-1.5 py-2.5 text-center transition-colors sm:p-3 cursor-pointer ${
+                        isSelected
+                          ? 'border-[#B91C2B] bg-red-50 text-[#B91C2B]'
+                          : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-slate-300 hover:bg-white'
                       }`}
                     >
-                      <Icon className="h-5 w-5" aria-hidden="true" />
-                    </div>
-                    <span className="mt-2 line-clamp-2 text-[10px] font-semibold leading-tight sm:text-xs">
-                      {cat.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                      <div
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${
+                          isSelected ? 'bg-[#B91C2B] text-white' : 'bg-white text-[#B91C2B] border border-slate-200'
+                        }`}
+                      >
+                        <Icon className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <span className="mt-2 line-clamp-2 text-[10px] font-semibold leading-tight sm:text-xs">
+                        {cat.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="mt-4 space-y-2.5 sm:space-y-3">
+                <CategoryCarouselRow
+                  categories={homeCategoryRow1}
+                  direction="left"
+                  speedPxPerSec={36}
+                  selectedCategory={selectedCategory}
+                  categoryIconMap={CATEGORY_ICON_MAP}
+                  onSelectCategory={(cat) => {
+                    onSelectCategory(cat);
+                    onNavigateTab('search');
+                  }}
+                  ariaLabel="Shop by category row 1"
+                />
+                <CategoryCarouselRow
+                  categories={homeCategoryRow2}
+                  direction="right"
+                  speedPxPerSec={36}
+                  selectedCategory={selectedCategory}
+                  categoryIconMap={CATEGORY_ICON_MAP}
+                  onSelectCategory={(cat) => {
+                    onSelectCategory(cat);
+                    onNavigateTab('search');
+                  }}
+                  ariaLabel="Shop by category row 2"
+                />
+              </div>
+            )}
           </section>
 
           {/* 1. Featured Products (Existing Admin-Controlled Selection) */}
@@ -780,8 +814,23 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
               </button>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-5 lg:grid-cols-4">
-              {discoverySections.featured.slice(0, 8).map(renderProductCard)}
+            <div className="mt-4 space-y-3 md:space-y-5">
+              <ProductCarouselRow
+                products={featuredRow1}
+                direction="left"
+                speedPxPerSec={30}
+                renderCard={renderProductCard}
+                ariaLabel="Featured products row 1"
+              />
+              {featuredRow2.length > 0 && (
+                <ProductCarouselRow
+                  products={featuredRow2}
+                  direction="right"
+                  speedPxPerSec={30}
+                  renderCard={renderProductCard}
+                  ariaLabel="Featured products row 2"
+                />
+              )}
             </div>
           </section>
 
@@ -809,8 +858,14 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
               </button>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-5 lg:grid-cols-4">
-              {discoverySections.trending.slice(0, 4).map(renderProductCard)}
+            <div className="mt-4">
+              <ProductCarouselRow
+                products={discoverySections.trending}
+                direction="left"
+                speedPxPerSec={30}
+                renderCard={renderProductCard}
+                ariaLabel="Trending now products"
+              />
             </div>
           </section>
 
@@ -838,8 +893,14 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
               </button>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-5 lg:grid-cols-4">
-              {discoverySections.newArrivals.slice(0, 4).map(renderProductCard)}
+            <div className="mt-4">
+              <ProductCarouselRow
+                products={discoverySections.newArrivals}
+                direction="right"
+                speedPxPerSec={30}
+                renderCard={renderProductCard}
+                ariaLabel="New arrivals products"
+              />
             </div>
           </section>
 
@@ -872,8 +933,14 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
                 Best seller rankings update automatically as verified customer orders are completed.
               </div>
             ) : (
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-5 lg:grid-cols-4">
-                {discoverySections.bestSellers.slice(0, 4).map(renderProductCard)}
+              <div className="mt-4">
+                <ProductCarouselRow
+                  products={discoverySections.bestSellers}
+                  direction="left"
+                  speedPxPerSec={30}
+                  renderCard={renderProductCard}
+                  ariaLabel="Best sellers products"
+                />
               </div>
             )}
           </section>
@@ -908,16 +975,21 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
                   No active seller storefronts are published right now.
                 </div>
               ) : (
-                <div className="mt-5 flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0 lg:grid-cols-4 lg:gap-5">
-                  {activeTenants.slice(0, 4).map((tenant) => (
-                    <DiscoverStoreCard
-                      key={tenant.id}
-                      tenant={tenant}
-                      categoryIcon={CATEGORY_ICON_MAP[tenant.category] || Store}
-                      onVisitStorefront={onVisitStorefront}
-                      className="w-[80vw] max-w-[300px] shrink-0 snap-start sm:w-auto sm:max-w-none"
-                    />
-                  ))}
+                <div className="mt-4">
+                  <StoreCarouselRow
+                    stores={activeTenants}
+                    direction="right"
+                    speedPxPerSec={56}
+                    ariaLabel="Discover stores"
+                    renderStoreCard={(tenant) => (
+                      <DiscoverStoreCard
+                        key={tenant.id}
+                        tenant={tenant}
+                        categoryIcon={CATEGORY_ICON_MAP[tenant.category] || Store}
+                        onVisitStorefront={onVisitStorefront}
+                      />
+                    )}
+                  />
                 </div>
               )}
             </div>
