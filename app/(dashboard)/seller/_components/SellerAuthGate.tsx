@@ -217,6 +217,7 @@ export const SellerAuthGate: React.FC<SellerAuthGateProps> = ({
             email: trimmedEmail,
             phone: trimmedPhone,
             password,
+            confirmPassword,
           }),
         });
         const data = (await res.json()) as {

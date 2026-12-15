@@ -995,6 +995,11 @@ export default function App() {
         // Ignore signout error
       }
     }
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      credentials: 'same-origin',
+    }).catch(() => {});
     adaptiveAuthStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
     setPendingSetupStoreIntent(false);
     setExtendedProfilesByUserId({});

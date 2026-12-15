@@ -22,18 +22,7 @@ import type {
   SubscriptionPlan,
 } from '../types/storefront.ts';
 
-interface AdminConsoleViewProps {
-  authToken: string | null;
-  currentUser: PublicUser | null;
-  onAdminAuthenticated: (token: string) => void;
-  onDataMutated: () => void;
-  onOpenStorefront: (slug: string) => void;
-  onLogout: () => void;
-}
-
-type AdminTab = 'overview' | 'sellers' | 'customers' | 'moderation' | 'orders' | 'reports' | 'config';
-
-interface AdminOverviewPayload {
+export interface AdminOverviewPayload {
   metrics: {
     gmvPgk: number;
     sellerCount: number;
@@ -55,46 +44,101 @@ interface AdminOverviewPayload {
   platformConfig: PlatformConfig;
 }
 
+interface AdminConsoleViewProps {
+  authToken: string | null;
+  currentUser: PublicUser | null;
+  sessionAuthenticated?: boolean;
+  initialOverview?: AdminOverviewPayload | null;
+  initialNeedsBootstrap?: boolean;
+  onAdminAuthenticated: (token: string) => void;
+  onDataMutated: () => void;
+  onOpenStorefront: (slug: string) => void;
+  onLogout: () => void;
+}
+
+type AdminTab = 'overview' | 'sellers' | 'customers' | 'moderation' | 'orders' | 'reports' | 'config';
+
 export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   authToken,
   currentUser,
+  sessionAuthenticated = false,
+  initialOverview = null,
+  initialNeedsBootstrap,
   onAdminAuthenticated,
   onDataMutated,
   onOpenStorefront,
   onLogout,
 }) => {
-  const isAdmin = Boolean(authToken && currentUser?.role === 'admin');
+  const isSessionReady = Boolean(authToken || sessionAuthenticated);
+  const isAdmin = Boolean(isSessionReady && currentUser?.role === 'admin');
 
-  const [needsBootstrap, setNeedsBootstrap] = useState<boolean | null>(null);
+  const [needsBootstrap, setNeedsBootstrap] = useState<boolean | null>(
+    typeof initialNeedsBootstrap === 'boolean' ? initialNeedsBootstrap : null
+  );
   const [passcode, setPasscode] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
 
   const [tab, setTab] = useState<AdminTab>('overview');
-  const [data, setData] = useState<AdminOverviewPayload | null>(null);
+  const [data, setData] = useState<AdminOverviewPayload | null>(initialOverview);
   const [moderationCategoryFilter, setModerationCategoryFilter] = useState<MarketplaceCategory | 'All'>('All');
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Platform config form
-  const [commissionRate, setCommissionRate] = useState('5');
-  const [freeDeliveryThreshold, setFreeDeliveryThreshold] = useState('300');
-  const [allowRegistration, setAllowRegistration] = useState(true);
-  const [featuredHeadline, setFeaturedHeadline] = useState('E-commerce for All');
+  const [commissionRate, setCommissionRate] = useState(
+    initialOverview ? String(initialOverview.platformConfig.commissionRatePct) : '5'
+  );
+  const [freeDeliveryThreshold, setFreeDeliveryThreshold] = useState(
+    initialOverview ? String(initialOverview.platformConfig.freeDeliveryThresholdPgk) : '300'
+  );
+  const [allowRegistration, setAllowRegistration] = useState(
+    initialOverview ? initialOverview.platformConfig.allowNewSellerRegistration : true
+  );
+  const [featuredHeadline, setFeaturedHeadline] = useState(
+    initialOverview ? initialOverview.platformConfig.featuredHeadline : 'E-commerce for All'
+  );
+
+  const buildAuthHeaders = useCallback(
+    (includeJson = false): Record<string, string> => {
+      const headers: Record<string, string> = {
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (includeJson) {
+        headers['Content-Type'] = 'application/json';
+      }
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
+      return headers;
+    },
+    [authToken]
+  );
 
   useEffect(() => {
-    fetch('/api/admin/auth-status')
+    if (typeof initialNeedsBootstrap === 'boolean' || isAdmin) return;
+    fetch('/api/admin/auth-status', { credentials: 'same-origin' })
       .then((r) => r.json())
       .then((res) => setNeedsBootstrap(Boolean(res.needsBootstrap)))
       .catch(() => setNeedsBootstrap(false));
-  }, []);
+  }, [initialNeedsBootstrap, isAdmin]);
+
+  useEffect(() => {
+    if (!initialOverview) return;
+    setData(initialOverview);
+    setCommissionRate(String(initialOverview.platformConfig.commissionRatePct));
+    setFreeDeliveryThreshold(String(initialOverview.platformConfig.freeDeliveryThresholdPgk));
+    setAllowRegistration(initialOverview.platformConfig.allowNewSellerRegistration);
+    setFeaturedHeadline(initialOverview.platformConfig.featuredHeadline);
+  }, [initialOverview]);
 
   const loadOverview = useCallback(async () => {
-    if (!isAdmin || !authToken) return;
+    if (!isAdmin) return;
     setError(null);
     try {
       const res = await fetch('/api/admin/overview', {
-        headers: { Authorization: `Bearer ${authToken}` },
+        headers: buildAuthHeaders(false),
+        credentials: 'same-origin',
       });
       const payload = (await res.json()) as AdminOverviewPayload & { error?: string };
       if (!res.ok) throw new Error(payload.error || 'Failed to load admin overview.');
@@ -106,11 +150,13 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load admin console.');
     }
-  }, [isAdmin, authToken]);
+  }, [isAdmin, buildAuthHeaders]);
 
   useEffect(() => {
-    loadOverview();
-  }, [loadOverview]);
+    if (!initialOverview || authToken) {
+      loadOverview();
+    }
+  }, [loadOverview, initialOverview, authToken]);
 
   const showToast = (msg: string) => {
     setError(null);
@@ -126,7 +172,11 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       const endpoint = needsBootstrap ? '/api/admin/bootstrap' : '/api/admin/login';
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        credentials: 'same-origin',
         body: JSON.stringify({ passcode }),
       });
       const payload = await res.json();
@@ -150,121 +200,125 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       category?: MarketplaceCategory;
     }
   ) => {
-    if (!authToken) return;
-    const res = await fetch(`/api/admin/sellers/${slug}`, {
+    if (!isAdmin) return;
+    const res = await fetch(`/api/admin/sellers/${encodeURIComponent(slug)}`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
+      headers: buildAuthHeaders(true),
+      credentials: 'same-origin',
       body: JSON.stringify(patch),
     });
-    if (res.ok) {
-      await loadOverview();
-      onDataMutated();
-      showToast(`Updated seller ${slug}.`);
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(payload.error || `Failed to update seller ${slug}.`);
+      return;
     }
+    await loadOverview();
+    onDataMutated();
+    showToast(`Updated seller ${slug}.`);
   };
 
   const updateCustomerStatus = async (userId: string, status: 'active' | 'suspended') => {
-    if (!authToken) return;
-    const res = await fetch(`/api/admin/customers/${userId}`, {
+    if (!isAdmin) return;
+    const res = await fetch(`/api/admin/customers/${encodeURIComponent(userId)}`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
+      headers: buildAuthHeaders(true),
+      credentials: 'same-origin',
       body: JSON.stringify({ status }),
     });
-    if (res.ok) {
-      await loadOverview();
-      showToast('Customer status updated.');
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(payload.error || 'Failed to update customer status.');
+      return;
     }
+    await loadOverview();
+    showToast('Customer status updated.');
   };
 
   const moderateProduct = async (
     productId: string,
     moderationStatus: Product['moderationStatus']
   ) => {
-    if (!authToken) return;
-    const res = await fetch(`/api/admin/products/${productId}/moderation`, {
+    if (!isAdmin) return;
+    const res = await fetch(`/api/admin/products/${encodeURIComponent(productId)}/moderation`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
+      headers: buildAuthHeaders(true),
+      credentials: 'same-origin',
       body: JSON.stringify({ moderationStatus }),
     });
-    if (res.ok) {
-      await loadOverview();
-      onDataMutated();
-      showToast(`Product moderation set to ${moderationStatus}.`);
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(payload.error || 'Failed to update product moderation.');
+      return;
     }
+    await loadOverview();
+    onDataMutated();
+    showToast(`Product moderation set to ${moderationStatus}.`);
   };
 
   const updateProductCategory = async (
     productId: string,
     marketplaceCategory: MarketplaceCategory
   ) => {
-    if (!authToken) return;
-    const res = await fetch(`/api/admin/products/${productId}/category`, {
+    if (!isAdmin) return;
+    const res = await fetch(`/api/admin/products/${encodeURIComponent(productId)}/category`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
+      headers: buildAuthHeaders(true),
+      credentials: 'same-origin',
       body: JSON.stringify({ marketplaceCategory }),
     });
-    if (res.ok) {
-      await loadOverview();
-      onDataMutated();
-      showToast(`Product category updated to ${marketplaceCategory}.`);
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(payload.error || 'Failed to update product category.');
+      return;
     }
+    await loadOverview();
+    onDataMutated();
+    showToast(`Product category updated to ${marketplaceCategory}.`);
   };
 
   const toggleProductFeatured = async (productId: string, featured: boolean) => {
-    if (!authToken) return;
-    const res = await fetch(`/api/admin/products/${productId}/featured`, {
+    if (!isAdmin) return;
+    const res = await fetch(`/api/admin/products/${encodeURIComponent(productId)}/featured`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
+      headers: buildAuthHeaders(true),
+      credentials: 'same-origin',
       body: JSON.stringify({ featured }),
     });
-    if (res.ok) {
-      await loadOverview();
-      onDataMutated();
-      showToast(featured ? 'Product added to Featured Products.' : 'Product removed from Featured Products.');
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(payload.error || 'Failed to update featured status.');
+      return;
     }
+    await loadOverview();
+    onDataMutated();
+    showToast(featured ? 'Product added to Featured Products.' : 'Product removed from Featured Products.');
   };
 
   const updateOrderStatus = async (orderId: string, status: OrderStatus) => {
-    if (!authToken) return;
-    const res = await fetch(`/api/admin/orders/${orderId}`, {
+    if (!isAdmin) return;
+    const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
+      headers: buildAuthHeaders(true),
+      credentials: 'same-origin',
       body: JSON.stringify({ status }),
     });
-    if (res.ok) {
-      await loadOverview();
-      onDataMutated();
-      showToast(`Order status updated to ${status}.`);
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(payload.error || 'Failed to update order status.');
+      return;
     }
+    await loadOverview();
+    onDataMutated();
+    showToast(`Order status updated to ${status}.`);
   };
 
   const savePlatformConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!authToken) return;
+    if (!isAdmin) return;
     const res = await fetch('/api/admin/config', {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
+      headers: buildAuthHeaders(true),
+      credentials: 'same-origin',
       body: JSON.stringify({
         commissionRatePct: Number(commissionRate),
         freeDeliveryThresholdPgk: Number(freeDeliveryThreshold),
@@ -272,11 +326,14 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         featuredHeadline,
       }),
     });
-    if (res.ok) {
-      await loadOverview();
-      onDataMutated();
-      showToast('Platform configuration saved.');
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(payload.error || 'Failed to save platform settings.');
+      return;
     }
+    await loadOverview();
+    onDataMutated();
+    showToast('Platform configuration saved.');
   };
 
   if (!isAdmin) {
