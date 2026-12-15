@@ -17,6 +17,10 @@ export interface MarketplaceHomeSsrData {
   activeTenants: SellerTenant[];
   publicStores: PublicDiscoverStore[];
   featuredProducts: Product[];
+  trendingProducts: Product[];
+  newArrivalsProducts: Product[];
+  bestSellersProducts: Product[];
+  catalogProducts: Product[];
   totalApprovedProducts: number;
   renderedAtIso: string;
 }
@@ -41,6 +45,11 @@ export async function getMarketplaceHomeSsrData(): Promise<MarketplaceHomeSsrDat
     limit: 8,
   });
 
+  const activeTenantIds = new Set(activeTenants.map((t) => t.id));
+  const catalogProducts = db.products.filter(
+    (p) => p.moderationStatus === 'approved' && activeTenantIds.has(p.sellerId)
+  );
+
   return {
     persistenceMode: getPersistenceMode(),
     fallbackReason: getFallbackReason(),
@@ -49,6 +58,10 @@ export async function getMarketplaceHomeSsrData(): Promise<MarketplaceHomeSsrDat
     activeTenants,
     publicStores: publicStoresResult.stores,
     featuredProducts: discovery.featured,
+    trendingProducts: discovery.trending,
+    newArrivalsProducts: discovery.newArrivals,
+    bestSellersProducts: discovery.bestSellers,
+    catalogProducts,
     totalApprovedProducts: discovery.eligibleCount,
     renderedAtIso: new Date().toISOString(),
   };

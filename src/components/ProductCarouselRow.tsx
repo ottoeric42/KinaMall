@@ -42,11 +42,7 @@ export const ProductCarouselRow: React.FC<ProductCarouselRowProps> = ({
 
   const [repeatCount, setRepeatCount] = useState(3);
   const [isDraggingVisual, setIsDraggingVisual] = useState(false);
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 
   // Track reduced-motion accessibility preference dynamically
   useEffect(() => {
