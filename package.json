@@ -8,18 +8,26 @@
     "start": "node server.ts",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "clean": "rm -rf dist .next server.js",
+    "lint": "tsc --noEmit",
+    "next:dev": "next dev -p 3001 -H 0.0.0.0",
+    "next:build": "NODE_ENV=production next build",
+    "next:start": "next start -p 3001 -H 0.0.0.0",
+    "next:typegen": "next typegen",
+    "typecheck:next": "tsc -p tsconfig.next.json --noEmit"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
     "@supabase/supabase-js": "^2.120.0",
+    "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "next": "^16.5.1",
+    "postcss": "^8.5.35",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0"
