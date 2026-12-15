@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { usePathname } from 'next/navigation';
+import React, { Suspense, useEffect, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { CartCheckoutDrawer } from '../../../src/components/CartCheckoutDrawer.tsx';
 import {
   MarketplaceHeader,
@@ -13,6 +13,7 @@ import {
 } from '../../../src/components/MarketplaceModals.tsx';
 import { MobileBottomNav } from '../../../src/components/MobileBottomNav.tsx';
 import { OfflineIndicator } from '../../../src/components/OfflineIndicator.tsx';
+import { getProductSlug } from '../../../src/lib/slugs.ts';
 import type { Product, SellerTenant } from '../../../src/types/storefront.ts';
 import {
   MarketplaceShellProvider,
@@ -22,7 +23,15 @@ import {
 function resolveActiveTab(pathname: string | null): MarketplaceSectionTab {
   const path = (pathname || '/').toLowerCase();
   if (path === '/' || path === '') return 'home';
-  if (path.startsWith('/search') || path.startsWith('/products')) return 'search';
+  if (
+    path.startsWith('/search') ||
+    path.startsWith('/products') ||
+    path.startsWith('/product/') ||
+    path.startsWith('/categories') ||
+    path.startsWith('/category/')
+  ) {
+    return 'search';
+  }
   if (path.startsWith('/stores')) return 'stores';
   if (path.startsWith('/seller/store-setup')) return 'store-setup';
   if (path.startsWith('/seller')) return 'seller';
@@ -35,6 +44,24 @@ function resolveActiveTab(pathname: string | null): MarketplaceSectionTab {
   return 'home';
 }
 
+const SearchQuerySync: React.FC<{
+  onSync: (q: string) => void;
+}> = ({ onSync }) => {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const urlQ = searchParams?.get('q') ?? '';
+
+  useEffect(() => {
+    if (pathname?.startsWith('/products') || pathname?.startsWith('/category/') || pathname?.startsWith('/search')) {
+      onSync(urlQ);
+    } else if (pathname === '/') {
+      onSync('');
+    }
+  }, [pathname, urlQ, onSync]);
+
+  return null;
+};
+
 interface ShellChromeProps {
   freeDeliveryThresholdPgk: number;
   children: React.ReactNode;
@@ -42,6 +69,7 @@ interface ShellChromeProps {
 
 const ShellChrome: React.FC<ShellChromeProps> = ({ freeDeliveryThresholdPgk, children }) => {
   const pathname = usePathname();
+  const router = useRouter();
   const activeTab = resolveActiveTab(pathname);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -57,7 +85,6 @@ const ShellChrome: React.FC<ShellChromeProps> = ({ freeDeliveryThresholdPgk, chi
     savedProductIds,
     focusedProduct,
     selectedSellerProfile,
-    openProductDetail,
     closeProductDetail,
     closeSellerProfile,
     addToCart,
@@ -74,6 +101,10 @@ const ShellChrome: React.FC<ShellChromeProps> = ({ freeDeliveryThresholdPgk, chi
 
   return (
     <div className="min-h-screen bg-white">
+      <Suspense fallback={null}>
+        <SearchQuerySync onSync={setSearchQuery} />
+      </Suspense>
+
       <MarketplaceHeader
         activeTab={activeTab}
         searchQuery={searchQuery}
@@ -92,7 +123,7 @@ const ShellChrome: React.FC<ShellChromeProps> = ({ freeDeliveryThresholdPgk, chi
           });
         }}
         onSelectSearchProduct={(product) => {
-          openProductDetail(product);
+          router.push(`/product/${getProductSlug(product)}`);
         }}
         onVisitStorefront={visitStorefront}
         cartCount={cartCount}

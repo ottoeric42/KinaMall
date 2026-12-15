@@ -11,6 +11,9 @@ interface MarketplaceProductCardProps {
   onToggleSave: (productId: string) => void;
   onOpenSeller: (product: Product) => void;
   onAddToCart: (product: Product) => void;
+  productHref?: string;
+  sellerHref?: string;
+  onNavigateHref?: (href: string) => void;
 }
 
 export const MarketplaceProductCard: React.FC<MarketplaceProductCardProps> = ({
@@ -20,17 +23,61 @@ export const MarketplaceProductCard: React.FC<MarketplaceProductCardProps> = ({
   onToggleSave,
   onOpenSeller,
   onAddToCart,
+  productHref,
+  sellerHref,
+  onNavigateHref,
 }) => {
+  const handleProductLinkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (
+      !onNavigateHref ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey ||
+      e.button !== 0
+    ) {
+      return;
+    }
+    e.preventDefault();
+    onNavigateHref(productHref!);
+  };
+
+  const handleSellerLinkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (
+      !onNavigateHref ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey ||
+      e.button !== 0
+    ) {
+      return;
+    }
+    e.preventDefault();
+    onNavigateHref(sellerHref!);
+  };
+
   return (
     <article className="group flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white transition-transform duration-200 hover:-translate-y-0.5">
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-50">
-        <button
-          type="button"
-          onClick={() => onOpenDetail(product)}
-          className="h-full w-full text-left cursor-pointer"
-        >
-          <ProductVisual product={product} className="h-full w-full" />
-        </button>
+        {productHref ? (
+          <a
+            href={productHref}
+            onClick={handleProductLinkClick}
+            className="block h-full w-full text-left"
+            aria-label={product.title}
+          >
+            <ProductVisual product={product} className="h-full w-full" />
+          </a>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onOpenDetail(product)}
+            className="h-full w-full text-left cursor-pointer"
+          >
+            <ProductVisual product={product} className="h-full w-full" />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => onToggleSave(product.id)}
@@ -48,23 +95,43 @@ export const MarketplaceProductCard: React.FC<MarketplaceProductCardProps> = ({
       <div className="flex flex-1 flex-col justify-between p-3 sm:p-4">
         <div>
           <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500">
-            <button
-              type="button"
-              onClick={() => onOpenSeller(product)}
-              className="truncate font-medium text-[#B91C2B] hover:underline cursor-pointer"
-            >
-              {product.sellerName}
-            </button>
+            {sellerHref ? (
+              <a
+                href={sellerHref}
+                onClick={handleSellerLinkClick}
+                className="truncate font-medium text-[#B91C2B] hover:underline"
+              >
+                {product.sellerName}
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onOpenSeller(product)}
+                className="truncate font-medium text-[#B91C2B] hover:underline cursor-pointer"
+              >
+                {product.sellerName}
+              </button>
+            )}
             <span className="shrink-0">{product.marketplaceCategory}</span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onOpenDetail(product)}
-            className="mt-1 line-clamp-2 text-left text-xs font-semibold leading-snug text-slate-900 hover:underline sm:text-sm cursor-pointer"
-          >
-            {product.title}
-          </button>
+          {productHref ? (
+            <a
+              href={productHref}
+              onClick={handleProductLinkClick}
+              className="mt-1 line-clamp-2 block text-left text-xs font-semibold leading-snug text-slate-900 hover:underline sm:text-sm"
+            >
+              {product.title}
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onOpenDetail(product)}
+              className="mt-1 line-clamp-2 text-left text-xs font-semibold leading-snug text-slate-900 hover:underline sm:text-sm cursor-pointer"
+            >
+              {product.title}
+            </button>
+          )}
         </div>
 
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">

@@ -893,9 +893,10 @@
           "value": "Washed Sun-Dried"
         }
       ],
-      "viewCount": 0,
+      "viewCount": 1,
       "clickCount": 0,
-      "createdAt": "2026-12-04T08:00:00.000Z"
+      "createdAt": "2026-12-04T08:00:00.000Z",
+      "lastEngagedAt": "2026-12-15T05:49:10.890Z"
     },
     {
       "id": "prod-vl-solar",

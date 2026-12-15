@@ -50,6 +50,7 @@ interface MarketplaceShellContextValue {
   openSellerProfile: (product: Product) => void;
   closeSellerProfile: () => void;
   addToCart: (product: Product) => void;
+  addQuantityToCart: (product: Product, quantity: number) => void;
   updateCartQty: (productId: string, delta: number) => void;
   removeCartItem: (productId: string) => void;
   clearCart: () => void;
@@ -96,7 +97,7 @@ function buildNextRoutePath(options: {
       if (category && category !== 'All') qs.set('category', category);
       if (sort && sort !== 'featured') qs.set('sort', sort);
       const query = qs.toString();
-      return query ? `/search?${query}` : '/search';
+      return query ? `/products?${query}` : '/products';
     }
     case 'account':
       if (isSignedIn) return '/account';
@@ -322,9 +323,10 @@ export const MarketplaceShellProvider: React.FC<MarketplaceShellProviderProps> =
     setSelectedSellerProfile(null);
   }, []);
 
-  const addToCart = useCallback(
-    (product: Product) => {
+  const addQuantityToCart = useCallback(
+    (product: Product, quantity: number) => {
       if (product.stock <= 0) return;
+      const safeQty = Math.max(1, Math.min(product.stock, Math.floor(quantity || 1)));
       trackEngagement(product.id, 'click');
       setProducts((prev) => (prev.some((p) => p.id === product.id) ? prev : [product, ...prev]));
       setCart((prev) => {
@@ -332,15 +334,22 @@ export const MarketplaceShellProvider: React.FC<MarketplaceShellProviderProps> =
         if (existing) {
           return prev.map((i) =>
             i.productId === product.id
-              ? { ...i, quantity: Math.min(product.stock, i.quantity + 1) }
+              ? { ...i, quantity: Math.min(product.stock, i.quantity + safeQty) }
               : i
           );
         }
-        return [...prev, { productId: product.id, quantity: 1 }];
+        return [...prev, { productId: product.id, quantity: safeQty }];
       });
       setCartOpen(true);
     },
     [trackEngagement]
+  );
+
+  const addToCart = useCallback(
+    (product: Product) => {
+      addQuantityToCart(product, 1);
+    },
+    [addQuantityToCart]
   );
 
   const updateCartQty = useCallback(
@@ -471,6 +480,7 @@ export const MarketplaceShellProvider: React.FC<MarketplaceShellProviderProps> =
       openSellerProfile,
       closeSellerProfile,
       addToCart,
+      addQuantityToCart,
       updateCartQty,
       removeCartItem,
       clearCart,
@@ -497,6 +507,7 @@ export const MarketplaceShellProvider: React.FC<MarketplaceShellProviderProps> =
       openSellerProfile,
       closeSellerProfile,
       addToCart,
+      addQuantityToCart,
       updateCartQty,
       removeCartItem,
       clearCart,
