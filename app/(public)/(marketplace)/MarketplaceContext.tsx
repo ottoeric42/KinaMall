@@ -165,22 +165,30 @@ export const MarketplaceShellProvider: React.FC<MarketplaceShellProviderProps> =
     }
   }, [cart, cartHydrated]);
 
-  // Restore existing KinaMall auth session if present
+  // Restore existing KinaMall auth session via localStorage token or HttpOnly session cookie
   useEffect(() => {
     const storedToken = adaptiveAuthStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
-    if (!storedToken) return;
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+    if (storedToken) {
+      headers.Authorization = `Bearer ${storedToken}`;
+    }
 
     fetch('/api/auth/me', {
-      headers: { Authorization: `Bearer ${storedToken}` },
+      headers,
+      credentials: 'same-origin',
     })
       .then(async (res) => {
         if (res.ok) {
           const data = (await res.json()) as { user?: PublicUser };
           if (data.user) {
-            setAuthToken(storedToken);
+            if (storedToken) {
+              setAuthToken(storedToken);
+            }
             setCurrentUser(data.user);
           }
-        } else if (res.status === 401) {
+        } else if (res.status === 401 && storedToken) {
           adaptiveAuthStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
         }
       })
@@ -203,8 +211,10 @@ export const MarketplaceShellProvider: React.FC<MarketplaceShellProviderProps> =
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
             Authorization: `Bearer ${session.access_token}`,
           },
+          credentials: 'same-origin',
         });
         if (res.ok && mounted) {
           const data = (await res.json()) as { token?: string; user?: PublicUser };
@@ -235,8 +245,10 @@ export const MarketplaceShellProvider: React.FC<MarketplaceShellProviderProps> =
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
               Authorization: `Bearer ${session.access_token}`,
             },
+            credentials: 'same-origin',
           });
           if (res.ok && mounted) {
             const data = (await res.json()) as { token?: string; user?: PublicUser };
@@ -433,15 +445,22 @@ export const MarketplaceShellProvider: React.FC<MarketplaceShellProviderProps> =
 
   const toggleSaveProduct = useCallback(
     async (productId: string) => {
-      if (!authToken || !currentUser) {
+      if (!currentUser) {
         navigateTab('account', { authMode: 'login' });
         return;
       }
       const isSaved = currentUser.savedProductIds.includes(productId);
+      const headers: Record<string, string> = {
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
       try {
         const res = await fetch(`/api/customer/saved/${encodeURIComponent(productId)}`, {
           method: isSaved ? 'DELETE' : 'POST',
-          headers: { Authorization: `Bearer ${authToken}` },
+          headers,
+          credentials: 'same-origin',
         });
         if (res.ok) {
           const data = (await res.json()) as { user?: PublicUser };

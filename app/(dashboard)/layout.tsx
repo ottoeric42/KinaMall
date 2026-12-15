@@ -29,7 +29,7 @@ export default function ProtectedDashboardLayout({
             </Link>
             <span className="hidden text-slate-300 sm:inline">/</span>
             <span className="hidden font-medium text-slate-500 sm:inline">
-              Protected Seller Portal &amp; Store Builder
+              Protected Account, Seller &amp; Admin Workspace
             </span>
           </div>
           <div className="flex items-center gap-4">

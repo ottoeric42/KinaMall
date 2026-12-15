@@ -37,6 +37,7 @@ import { ProductVisual } from './ProductVisual.tsx';
 interface CustomerAccountViewProps {
   currentUser: PublicUser | null;
   authToken: string | null;
+  sessionAuthenticated?: boolean;
   tenants: SellerTenant[];
   products: Product[];
   orders: Order[];
@@ -74,6 +75,7 @@ function isSafeAvatarSrc(src?: string | null): src is string {
 export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   currentUser,
   authToken,
+  sessionAuthenticated = false,
   tenants,
   products,
   orders: allOrders,
@@ -95,6 +97,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   onOpenSellerStore,
   onVisitStorefront,
 }) => {
+  const hasSessionAuth = Boolean(authToken || sessionAuthenticated);
   const [authMode, setAuthMode] = useState<'login' | 'register'>(initialAuthMode);
   const [rememberMe, setRememberMe] = useState<boolean>(() => getRememberMePreference());
   const [rememberedUser, setRememberedUser] = useState<RememberedUserProfile | null>(() =>
@@ -143,7 +146,15 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
 
   const [accountTab, setAccountTab] = useState<AccountTab>(initialAccountTab);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
-  const [customerOrders, setCustomerOrders] = useState<Order[]>([]);
+  const [customerOrders, setCustomerOrders] = useState<Order[]>(() => {
+    if (!currentUser) return [];
+    const normalizedEmail = currentUser.email.toLowerCase();
+    return allOrders.filter(
+      (o) =>
+        o.customerId === currentUser.id ||
+        o.customer.email.toLowerCase() === normalizedEmail
+    );
+  });
 
   useEffect(() => {
     if (accountTabRequestKey > 0) {
@@ -171,12 +182,19 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
   }, [currentUser]);
 
   useEffect(() => {
-    if (!currentUser || !authToken) {
+    if (!currentUser || !hasSessionAuth) {
       setCustomerOrders([]);
       return;
     }
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
     fetch('/api/customer/orders', {
-      headers: { Authorization: `Bearer ${authToken}` },
+      headers,
+      credentials: 'same-origin',
     })
       .then((r) => (r.ok ? r.json() : { orders: [] }))
       .then((data) => {
@@ -192,7 +210,7 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
           )
         );
       });
-  }, [currentUser, authToken, allOrders]);
+  }, [currentUser, authToken, hasSessionAuth, allOrders]);
 
   const validateRegistrationClient = (): string | null => {
     const trimmedName = fullName.trim();
@@ -339,8 +357,10 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
               Authorization: `Bearer ${session.access_token}`,
             },
+            credentials: 'same-origin',
           });
           const sessionData = await sessionRes.json();
           if (!sessionRes.ok) {
@@ -398,8 +418,10 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
               Authorization: `Bearer ${signInData.session.access_token}`,
             },
+            credentials: 'same-origin',
           });
           const sessionData = await sessionRes.json();
           if (!sessionRes.ok) {
@@ -432,7 +454,11 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
 
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        credentials: 'same-origin',
         body: JSON.stringify(payload),
       });
       const data = await res.json();
@@ -487,15 +513,20 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
 
   const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!authToken) return;
+    if (!hasSessionAuth) return;
     setSaveMessage(null);
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
       const res = await fetch('/api/customer/profile', {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers,
+        credentials: 'same-origin',
         body: JSON.stringify({
           fullName: editName,
           phone: editPhone,

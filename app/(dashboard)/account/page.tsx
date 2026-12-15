@@ -1,17 +1,52 @@
+import type { Metadata } from 'next';
+import type { AccountTab } from '../../../src/components/CustomerAccountView.tsx';
+import { getProtectedBuyerAccountSsrData } from '../../../src/lib/server/buyerAuth.ts';
+import { BuyerAccountClientBridge } from './_components/BuyerAccountClientBridge.tsx';
+import { BuyerAuthClientPage } from './_components/BuyerAuthClientPage.tsx';
+
 export const dynamic = 'force-dynamic';
 
-export default function AccountDashboardBoundaryPage() {
+export const metadata: Metadata = {
+  title: 'My KinaMall Account — KinaMall',
+  robots: {
+    index: false,
+    follow: false,
+  },
+};
+
+function parseInitialTab(raw?: string): AccountTab {
+  if (raw === 'saved' || raw === 'profile' || raw === 'settings') {
+    return raw;
+  }
+  return 'orders';
+}
+
+export default async function BuyerAccountPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ tab?: string; setup?: string }>;
+}) {
+  const params = searchParams ? await searchParams : {};
+  const result = await getProtectedBuyerAccountSsrData();
+
+  if (result.status === 'unauthenticated') {
+    return (
+      <BuyerAuthClientPage
+        mode="login"
+        setupStorePrompt={params.setup === '1'}
+        returnTo="/account"
+      />
+    );
+  }
+
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-6">
-      <p className="text-xs font-semibold uppercase tracking-wider text-[#B91C2B]">
-        Protected Buyer Account Route
-      </p>
-      <h1 className="mt-1 text-xl font-bold text-slate-900">Customer Account Dashboard</h1>
-      <p className="mt-2 text-sm text-slate-600">
-        Phase 1 establishes the separated Next.js App Router dashboard boundary. Existing
-        CustomerAccountView, EditProfileView, and Supabase Auth + HMAC Bearer session flows remain
-        active on the live application until Phase 2 cookie/session synchronization.
-      </p>
-    </section>
+    <BuyerAccountClientBridge
+      user={result.user}
+      ownedTenants={result.ownedTenants}
+      initialOrders={result.orders}
+      catalogProducts={result.catalogProducts}
+      freeDeliveryThresholdPgk={result.freeDeliveryThresholdPgk}
+      initialTab={parseInitialTab(params.tab)}
+    />
   );
 }

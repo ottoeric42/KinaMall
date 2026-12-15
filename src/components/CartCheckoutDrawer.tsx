@@ -94,12 +94,16 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     setSubmitting(true);
     setError(null);
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
       if (authToken) headers.Authorization = `Bearer ${authToken}`;
 
       const res = await fetch('/api/orders', {
         method: 'POST',
         headers,
+        credentials: 'same-origin',
         body: JSON.stringify({
           customer: {
             fullName,

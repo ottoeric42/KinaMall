@@ -34,6 +34,8 @@ import type { PublicUser } from '../types/storefront.ts';
 interface EditProfileViewProps {
   currentUser: PublicUser | null;
   authToken: string | null;
+  sessionAuthenticated?: boolean;
+  initialAddressesTableMissing?: boolean;
   extendedProfile: ExtendedProfileState | null;
   onProfileSaved: (updatedUser: PublicUser, extended: ExtendedProfileState) => void;
   onBackToAccount: () => void;
@@ -106,12 +108,15 @@ function isSafeImageSrc(src: string | null): boolean {
 export const EditProfileView: React.FC<EditProfileViewProps> = ({
   currentUser,
   authToken,
+  sessionAuthenticated = false,
+  initialAddressesTableMissing = false,
   extendedProfile,
   onProfileSaved,
   onBackToAccount,
   onGoToSettings,
   onRequireLogin,
 }) => {
+  const hasSessionAuth = Boolean(authToken || sessionAuthenticated);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [serverAddresses, setServerAddresses] = useState<DeliveryAddressEntry[]>(
@@ -120,7 +125,11 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
   const [addressesLoading, setAddressesLoading] = useState(false);
   const [addressBusy, setAddressBusy] = useState(false);
   const [addressActionError, setAddressActionError] = useState<string | null>(null);
-  const [schemaNotice, setSchemaNotice] = useState<string | null>(null);
+  const [schemaNotice, setSchemaNotice] = useState<string | null>(
+    initialAddressesTableMissing
+      ? 'Apply supabase/migrations/008_edit_profile_and_addresses.sql in Supabase SQL Editor to enable multi-address and extended profile storage.'
+      : null
+  );
 
   const initialSnapshot = useMemo(() => {
     if (!currentUser) return null;
@@ -195,13 +204,21 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
 
   // Load persisted profile & delivery addresses from backend/Supabase on mount
   useEffect(() => {
-    if (!currentUser?.id || !authToken) return;
+    if (!currentUser?.id || !hasSessionAuth) return;
     let active = true;
     setAddressesLoading(true);
     setAddressActionError(null);
 
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+
     fetch('/api/customer/profile', {
-      headers: { Authorization: `Bearer ${authToken}` },
+      headers,
+      credentials: 'same-origin',
     })
       .then(async (res) => {
         if (!res.ok) return null;
@@ -263,7 +280,7 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
     return () => {
       active = false;
     };
-  }, [currentUser?.id, authToken]);
+  }, [currentUser?.id, authToken, hasSessionAuth]);
 
   const isDirty = useMemo(() => {
     if (!initialSnapshot) return false;
@@ -318,7 +335,7 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [isDirty]);
 
-  if (!currentUser || !authToken) {
+  if (!currentUser || !hasSessionAuth) {
     return (
       <div className="mx-auto max-w-xl px-4 py-12 pb-24">
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
@@ -447,7 +464,7 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
   };
 
   const saveAddressDraft = async () => {
-    if (!addressDraft || !authToken) return;
+    if (!addressDraft || !hasSessionAuth) return;
     const errors: Record<string, string> = {};
     if (addressDraft.recipientName.trim().length < 2) {
       errors.recipientName = 'Enter the recipient’s full name.';
@@ -480,12 +497,17 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
         : '/api/customer/addresses';
       const method = addressDraft.id ? 'PATCH' : 'POST';
 
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
       const res = await fetch(endpoint, {
         method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers,
+        credentials: 'same-origin',
         body: JSON.stringify({
           recipientName: addressDraft.recipientName.trim(),
           contactPhone: addressDraft.contactPhone.trim(),
@@ -524,17 +546,24 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
   };
 
   const setDefaultAddress = async (addressId: string) => {
-    if (!authToken) return;
+    if (!hasSessionAuth) return;
     setAddressBusy(true);
     setAddressActionError(null);
     setSaveSuccess(null);
 
     try {
+      const headers: Record<string, string> = {
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
       const res = await fetch(
         `/api/customer/addresses/${encodeURIComponent(addressId)}/default`,
         {
           method: 'POST',
-          headers: { Authorization: `Bearer ${authToken}` },
+          headers,
+          credentials: 'same-origin',
         }
       );
       const payload = await res.json();
@@ -557,15 +586,22 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
   };
 
   const deleteAddress = async (addressId: string) => {
-    if (!authToken) return;
+    if (!hasSessionAuth) return;
     setAddressBusy(true);
     setAddressActionError(null);
     setSaveSuccess(null);
 
     try {
+      const headers: Record<string, string> = {
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
       const res = await fetch(`/api/customer/addresses/${encodeURIComponent(addressId)}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${authToken}` },
+        headers,
+        credentials: 'same-origin',
       });
       const payload = await res.json();
       if (!res.ok) {
@@ -633,13 +669,21 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
       let avatarUser: PublicUser | null = null;
       let schemaUpgradeNeeded = false;
 
+      const authHeaders: Record<string, string> = {
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (authToken) {
+        authHeaders.Authorization = `Bearer ${authToken}`;
+      }
+
       if (avatarUrl && avatarUrl.startsWith('data:image/')) {
         const avatarRes = await fetch('/api/customer/profile/avatar', {
           method: 'POST',
           headers: {
+            ...authHeaders,
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`,
           },
+          credentials: 'same-origin',
           body: JSON.stringify({ dataUrl: avatarUrl }),
         });
         const avatarPayload = await avatarRes.json();
@@ -654,7 +698,8 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
       } else if (avatarUrl === null && initialSnapshot?.avatarUrl) {
         const delRes = await fetch('/api/customer/profile/avatar', {
           method: 'DELETE',
-          headers: { Authorization: `Bearer ${authToken}` },
+          headers: authHeaders,
+          credentials: 'same-origin',
         });
         const delPayload = await delRes.json();
         if (!delRes.ok) {
@@ -670,9 +715,10 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
       const res = await fetch('/api/customer/profile', {
         method: 'PATCH',
         headers: {
+          ...authHeaders,
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
         },
+        credentials: 'same-origin',
         body: JSON.stringify({
           fullName: fullName.trim(),
           phone: phone.trim(),

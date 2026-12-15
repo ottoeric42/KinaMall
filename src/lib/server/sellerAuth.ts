@@ -128,6 +128,8 @@ export async function getServerAuthenticatedUser(): Promise<PublicUser | null> {
           phone: legacyUser.phone,
           whatsappNumber: legacyUser.whatsappNumber,
           avatarUrl: legacyUser.avatarUrl,
+          preferredContactMethod: legacyUser.preferredContactMethod,
+          notifications: legacyUser.notifications,
           role: legacyUser.role,
           sellerSlug: legacyUser.sellerSlug,
           defaultAddress: legacyUser.defaultAddress,
