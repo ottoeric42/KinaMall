@@ -42,3 +42,14 @@ export function getStoreInitials(name: string, brandMarkText?: string): string {
   if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
   return name.slice(0, 2).toUpperCase() || 'KM';
 }
+
+export function normalizePublicAssetUrl(rawUrl?: string | null): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/public/')) {
+    return trimmed.slice('/public'.length);
+  }
+  return trimmed;
+}
+

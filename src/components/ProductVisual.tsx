@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Headphones, Package, ShoppingBag, Shirt, Sprout } from 'lucide-react';
+import { normalizePublicAssetUrl } from '../lib/storeVisuals.ts';
 import type { Product } from '../types/storefront.ts';
 
 interface ProductVisualProps {
@@ -14,14 +15,17 @@ export const ProductVisual: React.FC<ProductVisualProps> = ({
   isDarkSurface = false,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
+  const resolvedImageUrl = normalizePublicAssetUrl(product.imageUrl);
 
-  if (product.imageUrl && !imgFailed) {
+  if (resolvedImageUrl && !imgFailed) {
     return (
       <div className={`relative overflow-hidden ${className}`}>
         <img
-          src={product.imageUrl}
+          src={resolvedImageUrl}
           alt={product.title}
           referrerPolicy="no-referrer"
+          loading="lazy"
+          decoding="async"
           onError={() => setImgFailed(true)}
           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
         />

@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { FONT_PAIR_OPTIONS, formatKina, THEME_PRESETS } from '../config/themes.ts';
+import { normalizePublicAssetUrl } from '../lib/storeVisuals.ts';
 import type { ContentPage, Product, SellerTenant, StorefrontConfig } from '../types/storefront.ts';
 import { ProductVisual } from './ProductVisual.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
@@ -29,6 +30,9 @@ interface StorefrontRendererProps {
   onOpenStudio?: () => void;
   activePageSlug?: string | null;
   onSelectPage?: (pageSlug: string | null) => void;
+  getProductHref?: (product: Product) => string;
+  onNavigateHref?: (href: string) => void;
+  onTrackEngagement?: (productId: string, type: 'view' | 'click') => void;
   isPreviewMode?: boolean;
   previewDevice?: 'desktop' | 'mobile';
 }
@@ -54,6 +58,9 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
   onOpenStudio,
   activePageSlug,
   onSelectPage,
+  getProductHref,
+  onNavigateHref,
+  onTrackEngagement,
   isPreviewMode = false,
   previewDevice = 'desktop',
 }) => {
@@ -66,6 +73,9 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [heroImgError, setHeroImgError] = useState(false);
 
+  const normalizedLogoUrl = normalizePublicAssetUrl(config.logoImageUrl);
+  const normalizedHeroBannerUrl = normalizePublicAssetUrl(config.hero.bannerImageUrl);
+
   const preset = THEME_PRESETS[config.themeId] || THEME_PRESETS['standard-kinamall'];
   const fontPair = FONT_PAIR_OPTIONS[config.fontPair] || FONT_PAIR_OPTIONS['jakarta-dm'];
   const darkSurface = isColorDark(config.colors.background) || preset.isDark;
@@ -74,7 +84,7 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
 
   useEffect(() => {
     setHeroImgError(false);
-  }, [config.hero.bannerImageUrl]);
+  }, [normalizedHeroBannerUrl]);
 
   useEffect(() => {
     if (activePageSlug === undefined) return;
@@ -181,12 +191,15 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
             }}
             className="flex items-center gap-3 text-left cursor-pointer"
           >
-            {config.logoImageUrl ? (
+            {normalizedLogoUrl ? (
               <img
-                src={config.logoImageUrl}
+                src={normalizedLogoUrl}
                 alt={tenant.name}
+                width={36}
+                height={36}
+                decoding="async"
                 referrerPolicy="no-referrer"
-                className="h-9 w-9 rounded-lg object-cover border"
+                className="h-9 w-9 shrink-0 rounded-lg object-cover border"
                 style={{ borderColor: borderSubtle }}
               />
             ) : (
@@ -268,6 +281,31 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Responsive Mobile Store Navigation */}
+        {config.navigation.some((n) => n.visible) && (
+          <nav
+            aria-label="Mobile storefront navigation"
+            className={`mx-auto flex max-w-7xl items-center gap-4 overflow-x-auto px-4 pb-2.5 text-xs ${
+              previewDevice === 'mobile' ? '' : 'md:hidden'
+            }`}
+            style={{ borderTop: `1px solid ${borderSubtle}` }}
+          >
+            {config.navigation
+              .filter((n) => n.visible)
+              .map((nav) => (
+                <button
+                  key={`mob-${nav.id}`}
+                  type="button"
+                  onClick={() => handleNavClick(nav.target)}
+                  style={{ color: config.colors.text }}
+                  className="pt-2 font-medium opacity-80 transition-opacity hover:opacity-100 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {nav.label}
+                </button>
+              ))}
+          </nav>
+        )}
       </header>
 
       {/* Active Content Page OR Main Homepage */}
@@ -319,10 +357,13 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
                         className="relative overflow-hidden rounded-2xl min-h-[340px] md:min-h-[420px]"
                         style={{ border: `1px solid ${borderSubtle}` }}
                       >
-                        {!heroImgError && config.hero.bannerImageUrl && (
+                        {!heroImgError && normalizedHeroBannerUrl && (
                           <img
-                            src={config.hero.bannerImageUrl}
+                            src={normalizedHeroBannerUrl}
                             alt={config.hero.headline}
+                            loading="eager"
+                            fetchPriority="high"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             onError={() => setHeroImgError(true)}
                             className="absolute inset-0 h-full w-full object-cover"
@@ -427,11 +468,16 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
                           </div>
                         </div>
 
-                        <div className="relative min-h-[240px] lg:col-span-6 lg:min-h-[340px]">
-                          {!heroImgError && config.hero.bannerImageUrl ? (
+                        <div className="relative aspect-[16/10] sm:aspect-[16/9] lg:aspect-auto min-h-[220px] lg:col-span-6 lg:min-h-[340px]">
+                          {!heroImgError && normalizedHeroBannerUrl ? (
                             <img
-                              src={config.hero.bannerImageUrl}
+                              src={normalizedHeroBannerUrl}
                               alt={config.hero.headline}
+                              width={1200}
+                              height={750}
+                              loading="eager"
+                              fetchPriority="high"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               onError={() => setHeroImgError(true)}
                               className="h-full w-full object-cover"
@@ -502,6 +548,39 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
                       </div>
                     </div>
 
+                    {/* Mobile / Compact Store Product Search */}
+                    <div className={`mb-5 ${previewDevice === 'mobile' ? '' : 'sm:hidden'}`}>
+                      <div className="relative">
+                        <Search
+                          className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 opacity-50"
+                          aria-hidden="true"
+                        />
+                        <input
+                          type="search"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder={`Search ${tenant.name}...`}
+                          aria-label={`Search ${tenant.name} catalogue`}
+                          style={{
+                            backgroundColor: config.colors.surface,
+                            border: `1px solid ${borderSubtle}`,
+                            color: config.colors.text,
+                          }}
+                          className="w-full rounded-lg py-2.5 pl-9 pr-9 text-xs outline-none placeholder:opacity-60"
+                        />
+                        {searchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            aria-label="Clear store search"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 opacity-60 hover:opacity-100 cursor-pointer"
+                          >
+                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
                     {filteredProducts.length === 0 ? (
                       <div
                         className="rounded-2xl p-10 text-center text-sm"
@@ -511,12 +590,44 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
                           color: mutedText,
                         }}
                       >
-                        No products match your filter.
+                        <p>No products match your filter.</p>
+                        {(searchQuery || selectedCategory !== 'All') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery('');
+                              setSelectedCategory('All');
+                            }}
+                            style={{ backgroundColor: config.colors.accent, color: '#FFFFFF' }}
+                            className="mt-4 inline-flex items-center rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer"
+                          >
+                            Reset Store Filters
+                          </button>
+                        )}
                       </div>
                     ) : (
                       <div className={`grid gap-5 ${gridColsClass}`}>
                         {filteredProducts.map((product) => {
                           const isRow = config.productLayout === 'catalog-list';
+                          const productHref = getProductHref ? getProductHref(product) : undefined;
+                          const handleProductLinkClick = (
+                            e: React.MouseEvent<HTMLAnchorElement>
+                          ) => {
+                            if (
+                              !productHref ||
+                              !onNavigateHref ||
+                              e.metaKey ||
+                              e.ctrlKey ||
+                              e.shiftKey ||
+                              e.altKey ||
+                              e.button !== 0
+                            ) {
+                              return;
+                            }
+                            e.preventDefault();
+                            onNavigateHref(productHref);
+                          };
+
                           return (
                             <article
                               key={product.id}
@@ -528,19 +639,36 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
                                 border: `1px solid ${borderSubtle}`,
                               }}
                             >
-                              <button
-                                type="button"
-                                onClick={() => setSelectedProduct(product)}
-                                className={`block overflow-hidden text-left cursor-pointer ${
-                                  isRow ? 'sm:w-56 shrink-0 aspect-[4/3]' : 'w-full aspect-[4/3]'
-                                }`}
-                              >
-                                <ProductVisual
-                                  product={product}
-                                  isDarkSurface={darkSurface}
-                                  className="h-full w-full"
-                                />
-                              </button>
+                              {productHref ? (
+                                <a
+                                  href={productHref}
+                                  onClick={handleProductLinkClick}
+                                  aria-label={product.title}
+                                  className={`block overflow-hidden text-left ${
+                                    isRow ? 'sm:w-56 shrink-0 aspect-[4/3]' : 'w-full aspect-[4/3]'
+                                  }`}
+                                >
+                                  <ProductVisual
+                                    product={product}
+                                    isDarkSurface={darkSurface}
+                                    className="h-full w-full"
+                                  />
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedProduct(product)}
+                                  className={`block overflow-hidden text-left cursor-pointer ${
+                                    isRow ? 'sm:w-56 shrink-0 aspect-[4/3]' : 'w-full aspect-[4/3]'
+                                  }`}
+                                >
+                                  <ProductVisual
+                                    product={product}
+                                    isDarkSurface={darkSurface}
+                                    className="h-full w-full"
+                                  />
+                                </button>
+                              )}
 
                               <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
                                 <div>
@@ -548,14 +676,25 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
                                     {product.category || product.marketplaceCategory}
                                     {product.unitLabel ? ` · ${product.unitLabel}` : ''}
                                   </p>
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedProduct(product)}
-                                    className="mt-1 text-left text-base font-semibold hover:underline line-clamp-2 cursor-pointer"
-                                    style={{ fontFamily: fontPair.displayFont, color: config.colors.text }}
-                                  >
-                                    {product.title}
-                                  </button>
+                                  {productHref ? (
+                                    <a
+                                      href={productHref}
+                                      onClick={handleProductLinkClick}
+                                      className="mt-1 block text-left text-base font-semibold hover:underline line-clamp-2"
+                                      style={{ fontFamily: fontPair.displayFont, color: config.colors.text }}
+                                    >
+                                      {product.title}
+                                    </a>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedProduct(product)}
+                                      className="mt-1 text-left text-base font-semibold hover:underline line-clamp-2 cursor-pointer"
+                                      style={{ fontFamily: fontPair.displayFont, color: config.colors.text }}
+                                    >
+                                      {product.title}
+                                    </button>
+                                  )}
                                   {isRow && (
                                     <p className="mt-1.5 text-xs line-clamp-2" style={{ color: mutedText }}>
                                       {product.description}
@@ -578,7 +717,10 @@ export const StorefrontRenderer: React.FC<StorefrontRendererProps> = ({
                                   <button
                                     type="button"
                                     disabled={product.stock === 0}
-                                    onClick={() => onAddToCart(product)}
+                                    onClick={() => {
+                                      onTrackEngagement?.(product.id, 'click');
+                                      onAddToCart(product);
+                                    }}
                                     style={{ backgroundColor: config.colors.accent, color: '#FFFFFF' }}
                                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-opacity hover:opacity-90 disabled:opacity-40 whitespace-nowrap cursor-pointer"
                                   >

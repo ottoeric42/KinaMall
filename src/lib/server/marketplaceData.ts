@@ -1,7 +1,11 @@
 import { queryPublicDiscoverStores, queryPublicGlobalSearch } from '../../../server/publicDiscovery.ts';
 import { getDb, getFallbackReason, getPersistenceMode } from '../../../server/storeDb.ts';
-import { getSupabaseEnvStatus } from '../../../server/supabase.ts';
-import { MARKETPLACE_CATEGORIES, matchesSellerLocation } from '../../config/themes.ts';
+import { getServerSupabaseDbClient, getSupabaseEnvStatus } from '../../../server/supabase.ts';
+import {
+  MARKETPLACE_CATEGORIES,
+  matchesSellerLocation,
+  normalizeMarketplaceCategory,
+} from '../../config/themes.ts';
 import type {
   DiscoverySortMode,
   GlobalSearchResponse,
@@ -11,6 +15,7 @@ import type {
   PublicDiscoverStore,
   SearchResultTypeFilter,
   SellerTenant,
+  StorefrontConfig,
 } from '../../types/storefront.ts';
 import {
   buildDiscoverySections,
@@ -20,6 +25,7 @@ import {
   sortProductsByMode,
 } from '../discovery.ts';
 import { CATEGORY_METAS, resolveCategoryBySlug, resolveProductBySlug } from '../slugs.ts';
+import { normalizePublicAssetUrl } from '../storeVisuals.ts';
 
 export interface MarketplaceHomeSsrData {
   persistenceMode: 'supabase' | 'fallback_unmigrated';
@@ -40,6 +46,7 @@ export interface MarketplaceHomeSsrData {
 export interface StorefrontSsrData {
   tenant: SellerTenant;
   products: Product[];
+  freeDeliveryThresholdPgk: number;
   renderedAtIso: string;
 }
 
@@ -128,7 +135,7 @@ function toPublicSellerSummary(tenant: SellerTenant): PublicProductSellerSummary
     location: tenant.location,
     verified: Boolean(tenant.verified),
     description: tenant.description,
-    logoImageUrl: (tenant.publishedConfig?.logoImageUrl || '').trim(),
+    logoImageUrl: normalizePublicAssetUrl(tenant.publishedConfig?.logoImageUrl),
     brandMarkText: (tenant.publishedConfig?.brandMarkText || '').trim(),
     accentColor: tenant.publishedConfig?.colors?.accent || '#B91C2B',
     hours: tenant.businessInfo?.hours || '',
@@ -138,6 +145,62 @@ function toPublicSellerSummary(tenant: SellerTenant): PublicProductSellerSummary
     returnsPolicy: tenant.businessInfo?.returnsPolicy,
     warrantyPolicy: tenant.businessInfo?.warrantyPolicy,
   };
+}
+
+function sanitizePublishedConfig(rawConfig: StorefrontConfig): StorefrontConfig {
+  const cloned = structuredClone(rawConfig);
+  cloned.logoImageUrl = normalizePublicAssetUrl(cloned.logoImageUrl);
+  if (cloned.hero) {
+    cloned.hero.bannerImageUrl = normalizePublicAssetUrl(cloned.hero.bannerImageUrl);
+  }
+  if (Array.isArray(cloned.contentPages)) {
+    cloned.contentPages = cloned.contentPages.filter((p) => p.visible !== false);
+  }
+  return cloned;
+}
+
+function toPublicStorefrontTenant(tenant: SellerTenant): SellerTenant {
+  const safePublished = sanitizePublishedConfig(tenant.publishedConfig);
+  const publicCustomDomain = {
+    domain: tenant.customDomain?.status === 'verified' ? tenant.customDomain.domain : '',
+    status: tenant.customDomain?.status === 'verified' ? ('verified' as const) : ('unconfigured' as const),
+    cnameTarget: `${tenant.slug}.kinamall.com`,
+    ...(tenant.customDomain?.verifiedAt ? { verifiedAt: tenant.customDomain.verifiedAt } : {}),
+  };
+
+  return {
+    id: tenant.id,
+    slug: tenant.slug,
+    name: tenant.name,
+    category: normalizeMarketplaceCategory(tenant.category, 'Home & Living'),
+    location: tenant.location,
+    plan: tenant.plan,
+    status: tenant.status,
+    verified: Boolean(tenant.verified),
+    description: tenant.description,
+    businessInfo: { ...tenant.businessInfo },
+    publishedConfig: safePublished,
+    hasUnpublishedChanges: false,
+    customDomain: publicCustomDomain as SellerTenant['customDomain'],
+    createdAt: tenant.createdAt,
+    updatedAt: tenant.updatedAt,
+  } as SellerTenant;
+}
+
+function sanitizePublicProduct(product: Product): Product {
+  return {
+    ...product,
+    imageUrl: product.imageUrl ? normalizePublicAssetUrl(product.imageUrl) : undefined,
+  };
+}
+
+function isMissingSupabaseSchemaError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  return (
+    err.code === 'PGRST205' ||
+    err.code === '42P01' ||
+    Boolean(err.message && /could not find the table|does not exist/i.test(err.message))
+  );
 }
 
 export async function getMarketplaceHomeSsrData(): Promise<MarketplaceHomeSsrData> {
@@ -178,7 +241,125 @@ export async function getMarketplaceHomeSsrData(): Promise<MarketplaceHomeSsrDat
 
 export async function getStorefrontSsrData(slug: string): Promise<StorefrontSsrData | null> {
   const normalizedSlug = slug.trim().toLowerCase();
-  if (!normalizedSlug) return null;
+  if (!normalizedSlug || !/^[a-z0-9-]+$/.test(normalizedSlug)) return null;
+
+  const { client } = getServerSupabaseDbClient();
+  if (client) {
+    try {
+      const { data: row, error: tenantErr } = await client
+        .from('seller_tenants')
+        .select(
+          'id, slug, name, category, location, plan, status, verified, description, business_info, published_config, custom_domain, created_at, updated_at'
+        )
+        .eq('slug', normalizedSlug)
+        .eq('status', 'active')
+        .maybeSingle();
+
+      if (tenantErr) {
+        if (!isMissingSupabaseSchemaError(tenantErr)) {
+          throw new Error(`Storefront lookup failed: ${tenantErr.message}`);
+        }
+      } else {
+        if (!row) return null;
+        const pubCfg = row.published_config as StorefrontConfig | null;
+        if (!pubCfg || pubCfg.isPublished === false) {
+          return null;
+        }
+
+        const [prodsRes, cfgRes] = await Promise.all([
+          client
+            .from('products')
+            .select(
+              'id, seller_id, seller_slug, seller_name, title, category, marketplace_category, price, unit_label, stock, sku, featured, moderation_status, rating, review_count, view_count, click_count, last_engaged_at, created_at, image_url, visual_variant, accent_hex, description, specs'
+            )
+            .eq('seller_id', row.id)
+            .eq('moderation_status', 'approved')
+            .order('featured', { ascending: false })
+            .order('created_at', { ascending: false }),
+          client
+            .from('platform_config')
+            .select('free_delivery_threshold_pgk')
+            .eq('id', 1)
+            .maybeSingle(),
+        ]);
+
+        if (prodsRes.error) {
+          if (!isMissingSupabaseSchemaError(prodsRes.error)) {
+            throw new Error(`Storefront products lookup failed: ${prodsRes.error.message}`);
+          }
+        } else {
+          const safeTenant = toPublicStorefrontTenant({
+            id: row.id,
+            slug: row.slug,
+            name: row.name,
+            category: normalizeMarketplaceCategory(row.category, 'Home & Living'),
+            location: row.location,
+            plan: row.plan,
+            status: row.status,
+            verified: Boolean(row.verified),
+            description: row.description,
+            businessInfo: row.business_info,
+            publishedConfig: pubCfg,
+            draftConfig: pubCfg,
+            hasUnpublishedChanges: false,
+            customDomain: row.custom_domain,
+            createdAt: row.created_at,
+            updatedAt: row.updated_at,
+          });
+
+          const safeProducts = ((prodsRes.data || []) as Array<Record<string, unknown>>).map(
+            (r) =>
+              sanitizePublicProduct({
+                id: String(r.id),
+                sellerId: String(r.seller_id),
+                sellerSlug: String(r.seller_slug),
+                sellerName: String(r.seller_name),
+                title: String(r.title),
+                category: String(r.category),
+                marketplaceCategory: normalizeMarketplaceCategory(
+                  String(r.marketplace_category || ''),
+                  'Home & Living'
+                ),
+                price: Number(r.price),
+                unitLabel: r.unit_label ? String(r.unit_label) : undefined,
+                stock: Number(r.stock),
+                sku: String(r.sku),
+                featured: Boolean(r.featured),
+                moderationStatus: 'approved',
+                rating: Number(r.rating),
+                reviewCount: Number(r.review_count),
+                viewCount: Number(r.view_count ?? 0),
+                clickCount: Number(r.click_count ?? 0),
+                lastEngagedAt: r.last_engaged_at ? String(r.last_engaged_at) : undefined,
+                createdAt: r.created_at ? String(r.created_at) : undefined,
+                imageUrl: r.image_url ? String(r.image_url) : undefined,
+                visualVariant: r.visual_variant as Product['visualVariant'],
+                accentHex: String(r.accent_hex || '#B91C2B'),
+                description: String(r.description || ''),
+                specs: Array.isArray(r.specs) ? (r.specs as Product['specs']) : [],
+              })
+          );
+
+          const freeThreshold = Number(
+            (cfgRes.data as { free_delivery_threshold_pgk?: number | string } | null)
+              ?.free_delivery_threshold_pgk ?? 300
+          );
+
+          return {
+            tenant: safeTenant,
+            products: safeProducts,
+            freeDeliveryThresholdPgk: Number.isFinite(freeThreshold) ? freeThreshold : 300,
+            renderedAtIso: new Date().toISOString(),
+          };
+        }
+      }
+    } catch (err) {
+      if (!(err instanceof Error && err.message.includes('SUPABASE_TABLES_MISSING'))) {
+        // Re-throw real errors; allow missing schema to fall through to getDb() fallback
+        throw err;
+      }
+    }
+  }
 
   const db = await getDb();
   const tenant = db.tenants.find(
@@ -192,13 +373,15 @@ export async function getStorefrontSsrData(slug: string): Promise<StorefrontSsrD
     return null;
   }
 
-  const products = db.products.filter(
-    (p) => p.sellerId === tenant.id && p.moderationStatus === 'approved'
-  );
+  const products = db.products
+    .filter((p) => p.sellerId === tenant.id && p.moderationStatus === 'approved')
+    .sort((a, b) => Number(b.featured) - Number(a.featured))
+    .map(sanitizePublicProduct);
 
   return {
-    tenant,
+    tenant: toPublicStorefrontTenant(tenant),
     products,
+    freeDeliveryThresholdPgk: db.platformConfig.freeDeliveryThresholdPgk,
     renderedAtIso: new Date().toISOString(),
   };
 }
