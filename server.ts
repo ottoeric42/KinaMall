@@ -17,10 +17,13 @@ import {
   isValidStoreSetupThemeId,
 } from './src/config/storeSetupThemes.ts';
 import {
+  clearSessionCookie,
   hashPassword,
   optionalAuth,
+  parseSessionCookie,
   requireAuth,
   requireRole,
+  setSessionCookie,
   signSessionToken,
   timingSafeEqualStrings,
   verifyPassword,
@@ -789,6 +792,7 @@ export function createApiApp(): express.Express {
         role: 'customer',
       });
 
+      setSessionCookie(res, req, token);
       res.status(201).json({
         requiresEmailVerification: false,
         message: 'KinaMall account created and signed in.',
@@ -902,6 +906,7 @@ export function createApiApp(): express.Express {
         sellerSlug: effectiveProfile.sellerSlug,
       });
 
+      setSessionCookie(res, req, token);
       res.json({ token, user: effectiveProfile });
     })
   );
@@ -990,6 +995,7 @@ export function createApiApp(): express.Express {
             sellerSlug: effectiveProfile.sellerSlug,
           });
 
+          setSessionCookie(res, req, token);
           res.json({ token, user: effectiveProfile });
           return;
         }
@@ -1015,8 +1021,17 @@ export function createApiApp(): express.Express {
         sellerSlug: effectiveLegacyUser.sellerSlug,
       });
 
+      setSessionCookie(res, req, token);
       res.json({ token, user: effectiveLegacyUser });
     })
+  );
+
+  app.post(
+    '/api/auth/logout',
+    (req, res) => {
+      clearSessionCookie(res, req);
+      res.json({ ok: true });
+    }
   );
 
   app.get(
@@ -1024,6 +1039,12 @@ export function createApiApp(): express.Express {
     requireAuth,
     asyncRoute(async (req, res) => {
       const db = await getDb();
+      const authHeader = req.headers.authorization;
+      const bearerToken =
+        authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+      if (bearerToken && !parseSessionCookie(req)) {
+        setSessionCookie(res, req, bearerToken);
+      }
 
       if (req.auth?.userId && isUuid(req.auth.userId)) {
         const { profile } = await findProfileById(req.auth.userId);
@@ -1135,6 +1156,7 @@ export function createApiApp(): express.Express {
         sellerSlug: tenant.slug,
       });
 
+      setSessionCookie(res, req, token);
       res.status(201).json({ token, user: toPublicUser(newUser), tenant: updatedTenant });
     })
   );
@@ -1859,6 +1881,7 @@ export function createApiApp(): express.Express {
         sellerSlug: refreshedSlug,
       });
 
+      setSessionCookie(res, req, refreshedToken);
       res.status(201).json({
         ...provisioned,
         token: refreshedToken,
@@ -2489,6 +2512,7 @@ export function createApiApp(): express.Express {
         sellerSlug: refreshedSlug,
       });
 
+      setSessionCookie(res, req, refreshedToken);
       res.json({
         tenant: savedTenant,
         ...(createdProduct ? { product: createdProduct } : {}),
@@ -2836,6 +2860,7 @@ export function createApiApp(): express.Express {
         sellerSlug: refreshedSlug,
       });
 
+      setSessionCookie(res, req, refreshedToken);
       res.json({
         tenant: publishedTenant,
         ...(createdProduct ? { product: createdProduct } : {}),
@@ -3716,6 +3741,7 @@ export function createApiApp(): express.Express {
         role: 'admin',
       });
 
+      setSessionCookie(res, req, token);
       res.status(201).json({ token });
     })
   );
@@ -3749,6 +3775,7 @@ export function createApiApp(): express.Express {
         role: 'admin',
       });
 
+      setSessionCookie(res, req, token);
       res.json({ token });
     })
   );

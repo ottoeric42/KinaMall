@@ -41,6 +41,7 @@ interface ThemeCustomizerStudioProps {
   products: Product[];
   currentUser: PublicUser | null;
   authToken: string | null;
+  sessionAuthenticated?: boolean;
   onSelectSellerSlug: (slug: string) => void;
   onAuthSuccess: (token: string, user: PublicUser, tenant?: SellerTenant) => void;
   onTenantUpdated: (tenant: SellerTenant) => void;
@@ -68,6 +69,7 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
   products,
   currentUser,
   authToken,
+  sessionAuthenticated = false,
   onSelectSellerSlug,
   onAuthSuccess,
   onTenantUpdated,
@@ -87,8 +89,9 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
           (currentUser.role === 'seller' && !t.ownerUserId && currentUser.sellerSlug === t.slug)
       )
     : [];
+  const isSessionReady = Boolean(authToken || sessionAuthenticated);
   const hasAccess = Boolean(
-    authToken &&
+    isSessionReady &&
       currentUser &&
       targetTenant &&
       (currentUser.role === 'admin' ||
@@ -341,17 +344,21 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
     showToast(`Applied ${preset.name} to working draft.`);
   };
 
+  const buildAuthHeaders = (includeJson = false): Record<string, string> => ({
+    'X-Requested-With': 'XMLHttpRequest',
+    ...(includeJson ? { 'Content-Type': 'application/json' } : {}),
+    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+  });
+
   const saveDraft = async () => {
-    if (!authToken) return;
+    if (!isSessionReady) return;
     setSaving(true);
     setErrorMessage(null);
     try {
       const res = await fetch(`/api/tenants/${targetTenant.slug}/theme/draft`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: buildAuthHeaders(true),
+        credentials: 'same-origin',
         body: JSON.stringify({ config: draftConfig, businessInfo }),
       });
       const data = await res.json();
@@ -366,16 +373,14 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
   };
 
   const publishChanges = async () => {
-    if (!authToken) return;
+    if (!isSessionReady) return;
     setPublishing(true);
     setErrorMessage(null);
     try {
       const saveRes = await fetch(`/api/tenants/${targetTenant.slug}/theme/draft`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: buildAuthHeaders(true),
+        credentials: 'same-origin',
         body: JSON.stringify({ config: draftConfig, businessInfo }),
       });
       const saveData = await saveRes.json();
@@ -383,7 +388,8 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
 
       const pubRes = await fetch(`/api/tenants/${targetTenant.slug}/theme/publish`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
+        headers: buildAuthHeaders(false),
+        credentials: 'same-origin',
       });
       const pubData = await pubRes.json();
       if (!pubRes.ok) throw new Error(pubData.error || 'Failed to publish storefront.');
@@ -397,12 +403,13 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
   };
 
   const discardDraft = async () => {
-    if (!authToken) return;
+    if (!isSessionReady) return;
     setErrorMessage(null);
     try {
       const res = await fetch(`/api/tenants/${targetTenant.slug}/theme/discard`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
+        headers: buildAuthHeaders(false),
+        credentials: 'same-origin',
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to discard draft.');
@@ -414,15 +421,13 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
   };
 
   const switchPlan = async (plan: SubscriptionPlan) => {
-    if (!authToken) return;
+    if (!isSessionReady) return;
     setErrorMessage(null);
     try {
       const res = await fetch(`/api/tenants/${targetTenant.slug}/plan`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: buildAuthHeaders(true),
+        credentials: 'same-origin',
         body: JSON.stringify({ plan }),
       });
       const data = await res.json();
@@ -436,15 +441,13 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
 
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!authToken) return;
+    if (!isSessionReady) return;
     setErrorMessage(null);
     try {
       const res = await fetch(`/api/tenants/${targetTenant.slug}/products`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: buildAuthHeaders(true),
+        credentials: 'same-origin',
         body: JSON.stringify({
           title: newProdTitle,
           marketplaceCategory: newProdCategory,
@@ -466,15 +469,13 @@ export const ThemeCustomizerStudio: React.FC<ThemeCustomizerStudioProps> = ({
   };
 
   const handleDomainAction = async (action: 'save' | 'verify' | 'clear') => {
-    if (!authToken) return;
+    if (!isSessionReady) return;
     setErrorMessage(null);
     try {
       const res = await fetch(`/api/tenants/${targetTenant.slug}/custom-domain`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: buildAuthHeaders(true),
+        credentials: 'same-origin',
         body: JSON.stringify({ action, domain: customDomainInput }),
       });
       const data = await res.json();

@@ -67,6 +67,12 @@ interface StoreSetupProfileDefaults {
 interface StoreSetupPageProps {
   currentUser: PublicUser | null;
   authToken: string | null;
+  sessionAuthenticated?: boolean;
+  initialSetupData?: {
+    stores: SellerTenant[];
+    activeStore: SellerTenant | null;
+    profileDefaults: StoreSetupProfileDefaults | null;
+  } | null;
   tenants: SellerTenant[];
   requestedStoreSlug?: string | null;
   startNewMode?: boolean;
@@ -212,6 +218,8 @@ const ThemeVisualThumbnail: React.FC<{ theme: StoreSetupThemeOption }> = ({ them
 export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({
   currentUser,
   authToken,
+  sessionAuthenticated = false,
+  initialSetupData = null,
   tenants,
   requestedStoreSlug,
   startNewMode = false,
@@ -222,15 +230,32 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({
   onVisitStorefront,
   onBackToMarketplace,
 }) => {
+  const isSessionReady = Boolean(currentUser && (authToken || sessionAuthenticated));
+  const buildAuthHeaders = useCallback(
+    (includeJson = false): Record<string, string> => ({
+      'X-Requested-With': 'XMLHttpRequest',
+      ...(includeJson ? { 'Content-Type': 'application/json' } : {}),
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    }),
+    [authToken]
+  );
+
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const bannerInputRef = useRef<HTMLInputElement | null>(null);
   const skipNextReloadForSlugRef = useRef<string | null>(null);
+  const initialHydratedRef = useRef(Boolean(initialSetupData));
 
   const [hydrating, setHydrating] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [ownedStores, setOwnedStores] = useState<SellerTenant[]>([]);
-  const [activeStore, setActiveStore] = useState<SellerTenant | null>(null);
-  const [profileDefaults, setProfileDefaults] = useState<StoreSetupProfileDefaults | null>(null);
+  const [ownedStores, setOwnedStores] = useState<SellerTenant[]>(
+    () => initialSetupData?.stores || []
+  );
+  const [activeStore, setActiveStore] = useState<SellerTenant | null>(
+    () => initialSetupData?.activeStore ?? null
+  );
+  const [profileDefaults, setProfileDefaults] = useState<StoreSetupProfileDefaults | null>(
+    () => initialSetupData?.profileDefaults ?? null
+  );
 
   // Form State
   const [setupTheme, setSetupTheme] = useState<StoreSetupThemeId>('classic');
@@ -347,7 +372,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({
   );
 
   const loadSetupContext = useCallback(async () => {
-    if (!authToken || !currentUser) return;
+    if (!isSessionReady || !currentUser) return;
     setHydrating(true);
     setLoadError(null);
     try {
@@ -359,7 +384,8 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({
       }
       const query = qs.toString();
       const res = await fetch(`/api/seller/store-setup${query ? `?${query}` : ''}`, {
-        headers: { Authorization: `Bearer ${authToken}` },
+        headers: buildAuthHeaders(false),
+        credentials: 'same-origin',
       });
       const data = await res.json();
       if (!res.ok) {
@@ -377,9 +403,14 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({
     } finally {
       setHydrating(false);
     }
-  }, [authToken, currentUser, requestedStoreSlug, startNewMode, applyTenantToForm]);
+  }, [isSessionReady, currentUser, requestedStoreSlug, startNewMode, applyTenantToForm, buildAuthHeaders]);
 
   useEffect(() => {
+    if (initialHydratedRef.current && initialSetupData) {
+      initialHydratedRef.current = false;
+      applyTenantToForm(initialSetupData.activeStore ?? null, initialSetupData.profileDefaults ?? null);
+      return;
+    }
     if (
       requestedStoreSlug &&
       !startNewMode &&
@@ -389,7 +420,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({
       return;
     }
     loadSetupContext();
-  }, [loadSetupContext, requestedStoreSlug, startNewMode]);
+  }, [loadSetupContext, requestedStoreSlug, startNewMode, initialSetupData, applyTenantToForm]);
 
   const fallbackOwnedFromApp = useMemo(() => {
     if (!currentUser) return [];
@@ -541,7 +572,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({
   ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !authToken) return;
+    if (!file || !isSessionReady) return;
 
     setBannerError(null);
     setBannerSuccess(null);
@@ -560,10 +591,8 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({
       const dataUrl = await readFileAsDataUrl(file);
       const res = await fetch('/api/seller/store-setup/upload-image', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: buildAuthHeaders(true),
+        credentials: 'same-origin',
         body: JSON.stringify({ kind, dataUrl }),
       });
       const data = await res.json();
@@ -655,7 +684,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({
   };
 
   const handleSaveDraft = async () => {
-    if (!authToken) {
+    if (!isSessionReady) {
       onRequireAuth('login');
       return;
     }
@@ -673,10 +702,8 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({
     try {
       const res = await fetch('/api/seller/store-setup/draft', {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: buildAuthHeaders(true),
+        credentials: 'same-origin',
         body: JSON.stringify(buildPayload()),
       });
       const data = await res.json();
@@ -715,7 +742,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({
 
   const handlePublishStore = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!authToken) {
+    if (!isSessionReady) {
       onRequireAuth('login');
       return;
     }
@@ -736,10 +763,8 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({
     try {
       const res = await fetch('/api/seller/store-setup/publish', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: buildAuthHeaders(true),
+        credentials: 'same-origin',
         body: JSON.stringify(buildPayload()),
       });
       const data = await res.json();
@@ -776,7 +801,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({
     }
   };
 
-  if (!currentUser || !authToken) {
+  if (!isSessionReady) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-10 pb-24 md:px-6 md:py-14">
         <button

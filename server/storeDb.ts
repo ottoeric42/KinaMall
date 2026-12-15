@@ -21,6 +21,7 @@ function resolveFallbackDbFile(): string {
 }
 
 let fallbackDb: KinaMallDatabase | null = null;
+let fallbackDbMtimeMs = -1;
 let lastPersistenceMode: 'supabase' | 'fallback_unmigrated' = 'supabase';
 let lastFallbackReason: string | null = null;
 
@@ -606,8 +607,20 @@ function mapLegacyProductCategory(cat: string, productId?: string): MarketplaceC
 }
 
 function loadFallbackDb(): KinaMallDatabase {
-  if (fallbackDb) return fallbackDb;
   const file = resolveFallbackDbFile();
+  let diskMtime = -1;
+  try {
+    if (fs.existsSync(file)) {
+      diskMtime = fs.statSync(file).mtimeMs;
+    }
+  } catch {
+    diskMtime = -1;
+  }
+
+  if (fallbackDb && (diskMtime === -1 || diskMtime === fallbackDbMtimeMs)) {
+    return fallbackDb;
+  }
+
   try {
     if (fs.existsSync(file)) {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf-8')) as Partial<KinaMallDatabase>;
@@ -645,6 +658,7 @@ function loadFallbackDb(): KinaMallDatabase {
           typeof parsed.adminCredentialHash === 'string' ? parsed.adminCredentialHash : '',
         platformConfig: parsed.platformConfig || seed.platformConfig,
       };
+      fallbackDbMtimeMs = diskMtime;
       if (migrated) {
         persistFallbackDb(fallbackDb);
       }
@@ -663,6 +677,7 @@ function persistFallbackDb(db: KinaMallDatabase): void {
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(db, null, 2), 'utf-8');
+    fallbackDbMtimeMs = fs.statSync(file).mtimeMs;
   } catch {
     // Ignore read-only disk environments during transitional fallback
   }

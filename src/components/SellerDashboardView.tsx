@@ -9,9 +9,11 @@ import {
   Package,
   PackagePlus,
   Paintbrush,
+  Pencil,
   ShoppingBag,
   Store,
   Trash2,
+  X,
 } from 'lucide-react';
 import { formatKina, MARKETPLACE_CATEGORIES, PLAN_ENTITLEMENTS } from '../config/themes.ts';
 import type {
@@ -29,6 +31,8 @@ interface SellerDashboardViewProps {
   activeSlug: string | null;
   currentUser: PublicUser | null;
   authToken: string | null;
+  sessionAuthenticated?: boolean;
+  initialDashboard?: DashboardPayload | null;
   onSelectSellerSlug: (slug: string) => void;
   onAuthSuccess: (token: string, user: PublicUser, tenant?: SellerTenant) => void;
   onTenantUpdated: (tenant: SellerTenant) => void;
@@ -70,6 +74,8 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
   activeSlug,
   currentUser,
   authToken,
+  sessionAuthenticated = false,
+  initialDashboard = null,
   onSelectSellerSlug,
   onAuthSuccess,
   onTenantUpdated,
@@ -101,8 +107,9 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
   const targetTenant =
     tenants.find((t) => t.slug === targetSlug) || ownedTenants[0] || tenants[0] || null;
 
+  const isSessionReady = Boolean(authToken || sessionAuthenticated);
   const hasAccess = Boolean(
-    authToken &&
+    isSessionReady &&
       currentUser &&
       targetTenant &&
       (currentUser.role === 'admin' ||
@@ -113,7 +120,11 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
   );
 
   const [tab, setTab] = useState<SellerTab>('overview');
-  const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
+  const [dashboard, setDashboard] = useState<DashboardPayload | null>(() =>
+    initialDashboard && targetTenant && initialDashboard.tenant.slug === targetTenant.slug
+      ? initialDashboard
+      : null
+  );
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -131,6 +142,22 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
   const [newStock, setNewStock] = useState('20');
   const [newDesc, setNewDesc] = useState('');
 
+  // Inline Edit Product state
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editPrice, setEditPrice] = useState('');
+  const [editStock, setEditStock] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+
+  const buildAuthHeaders = useCallback(
+    (includeJson = false): Record<string, string> => ({
+      'X-Requested-With': 'XMLHttpRequest',
+      ...(includeJson ? { 'Content-Type': 'application/json' } : {}),
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    }),
+    [authToken]
+  );
+
   useEffect(() => {
     if (targetTenant) {
       setNewCategory(targetTenant.category);
@@ -138,12 +165,13 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
   }, [targetTenant]);
 
   const fetchDashboard = useCallback(async () => {
-    if (!hasAccess || !targetTenant || !authToken) return;
+    if (!hasAccess || !targetTenant || !isSessionReady) return;
     setLoading(true);
     setError(null);
     try {
       const res = await fetch(`/api/seller/${targetTenant.slug}/dashboard`, {
-        headers: { Authorization: `Bearer ${authToken}` },
+        headers: buildAuthHeaders(false),
+        credentials: 'same-origin',
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load seller dashboard.');
@@ -153,11 +181,15 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [hasAccess, targetTenant, authToken]);
+  }, [hasAccess, targetTenant, isSessionReady, buildAuthHeaders]);
 
   useEffect(() => {
+    if (initialDashboard && targetTenant && initialDashboard.tenant.slug === targetTenant.slug) {
+      setDashboard(initialDashboard);
+      return;
+    }
     fetchDashboard();
-  }, [fetchDashboard]);
+  }, [fetchDashboard, initialDashboard, targetTenant]);
 
   const showNotice = (msg: string) => {
     setError(null);
@@ -195,15 +227,13 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
 
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetTenant || !authToken) return;
+    if (!targetTenant || !isSessionReady) return;
     setError(null);
     try {
       const res = await fetch(`/api/tenants/${targetTenant.slug}/products`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: buildAuthHeaders(true),
+        credentials: 'same-origin',
         body: JSON.stringify({
           title: newTitle,
           marketplaceCategory: newCategory,
@@ -227,36 +257,63 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
 
   const handleUpdateProduct = async (
     productId: string,
-    patch: Partial<Pick<Product, 'stock' | 'price' | 'featured'>>
+    patch: Partial<Pick<Product, 'title' | 'price' | 'stock' | 'featured' | 'description'>>
   ) => {
-    if (!targetTenant || !authToken) return;
+    if (!targetTenant || !isSessionReady) return;
     try {
       const res = await fetch(`/api/seller/${targetTenant.slug}/products/${productId}`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: buildAuthHeaders(true),
+        credentials: 'same-origin',
         body: JSON.stringify(patch),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Update failed.');
       onProductsChanged();
       await fetchDashboard();
-      showNotice('Inventory updated.');
+      showNotice('Product updated.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Update failed.');
     }
   };
 
+  const handleStartEditProduct = (prod: Product) => {
+    setEditingProductId(prod.id);
+    setEditTitle(prod.title);
+    setEditPrice(String(prod.price));
+    setEditStock(String(prod.stock));
+    setEditDesc(prod.description || '');
+  };
+
+  const handleSaveEditProduct = async (e: React.FormEvent, productId: string) => {
+    e.preventDefault();
+    const price = Number(editPrice);
+    const stock = Math.max(0, Math.floor(Number(editStock) || 0));
+    if (!editTitle.trim() || Number.isNaN(price) || price <= 0) {
+      setError('Enter a valid product title and positive PGK price.');
+      return;
+    }
+    await handleUpdateProduct(productId, {
+      title: editTitle.trim(),
+      price,
+      stock,
+      description: editDesc.trim(),
+    });
+    setEditingProductId(null);
+  };
+
   const handleDeleteProduct = async (productId: string) => {
-    if (!targetTenant || !authToken) return;
+    if (!targetTenant || !isSessionReady) return;
     try {
       const res = await fetch(`/api/seller/${targetTenant.slug}/products/${productId}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${authToken}` },
+        headers: buildAuthHeaders(false),
+        credentials: 'same-origin',
       });
       if (!res.ok) throw new Error('Delete failed.');
+      if (editingProductId === productId) {
+        setEditingProductId(null);
+      }
       onProductsChanged();
       await fetchDashboard();
       showNotice('Product removed from catalogue.');
@@ -266,14 +323,12 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
   };
 
   const handleOrderStatus = async (orderId: string, status: OrderStatus) => {
-    if (!targetTenant || !authToken) return;
+    if (!targetTenant || !isSessionReady) return;
     try {
       const res = await fetch(`/api/seller/${targetTenant.slug}/orders/${orderId}/status`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: buildAuthHeaders(true),
+        credentials: 'same-origin',
         body: JSON.stringify({ status }),
       });
       const data = await res.json();
@@ -287,14 +342,12 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
   };
 
   const handleSwitchPlan = async (plan: SubscriptionPlan) => {
-    if (!targetTenant || !authToken) return;
+    if (!targetTenant || !isSessionReady) return;
     try {
       const res = await fetch(`/api/tenants/${targetTenant.slug}/plan`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: buildAuthHeaders(true),
+        credentials: 'same-origin',
         body: JSON.stringify({ plan }),
       });
       const data = await res.json();
@@ -675,43 +728,120 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({
               </form>
 
               <div className="space-y-3 lg:col-span-7">
-                {dashboard.products.map((prod) => (
-                  <div
-                    key={prod.id}
-                    className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center"
-                  >
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900">{prod.title}</p>
-                      <p className="text-xs text-slate-500">
-                        {prod.marketplaceCategory} · {prod.sku} · {prod.moderationStatus}
-                      </p>
+                {dashboard.products.map((prod) => {
+                  const isEditing = editingProductId === prod.id;
+                  return (
+                    <div
+                      key={prod.id}
+                      className="rounded-xl border border-slate-200 bg-white p-4"
+                    >
+                      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                        <div>
+                          <p className="text-sm font-semibold text-slate-900">{prod.title}</p>
+                          <p className="text-xs text-slate-500">
+                            {prod.marketplaceCategory} · {prod.sku} · {prod.moderationStatus}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <span className="tabular-nums text-sm font-bold text-slate-900">
+                            {formatKina(prod.price)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateProduct(prod.id, { featured: !prod.featured })}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
+                              prod.featured
+                                ? 'border-[#B91C2B] bg-red-50 text-[#B91C2B]'
+                                : 'border-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {prod.featured ? 'Featured' : 'Standard'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              isEditing ? setEditingProductId(null) : handleStartEditProduct(prod)
+                            }
+                            aria-label={`Edit ${prod.title}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          >
+                            {isEditing ? (
+                              <>
+                                <X className="h-3 w-3" />
+                                Cancel
+                              </>
+                            ) : (
+                              <>
+                                <Pencil className="h-3 w-3" />
+                                Edit
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteProduct(prod.id)}
+                            aria-label={`Delete ${prod.title}`}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-[#B91C2B] cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {isEditing && (
+                        <form
+                          onSubmit={(e) => handleSaveEditProduct(e, prod.id)}
+                          className="mt-3 space-y-2.5 border-t border-slate-100 pt-3"
+                        >
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                            <input
+                              type="text"
+                              required
+                              value={editTitle}
+                              onChange={(e) => setEditTitle(e.target.value)}
+                              placeholder="Product title"
+                              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs sm:col-span-1"
+                            />
+                            <input
+                              type="number"
+                              min="1"
+                              step="0.01"
+                              required
+                              value={editPrice}
+                              onChange={(e) => setEditPrice(e.target.value)}
+                              placeholder="Price (PGK)"
+                              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs tabular-nums"
+                            />
+                            <input
+                              type="number"
+                              min="0"
+                              required
+                              value={editStock}
+                              onChange={(e) => setEditStock(e.target.value)}
+                              placeholder="Stock"
+                              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs tabular-nums"
+                            />
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={editDesc}
+                            onChange={(e) => setEditDesc(e.target.value)}
+                            placeholder="Product description..."
+                            className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                          />
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="submit"
+                              className="rounded-lg bg-[#B91C2B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#991522] cursor-pointer"
+                            >
+                              Save Changes
+                            </button>
+                          </div>
+                        </form>
+                      )}
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className="tabular-nums text-sm font-bold text-slate-900">
-                        {formatKina(prod.price)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateProduct(prod.id, { featured: !prod.featured })}
-                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
-                          prod.featured
-                            ? 'border-[#B91C2B] bg-red-50 text-[#B91C2B]'
-                            : 'border-slate-200 text-slate-600'
-                        }`}
-                      >
-                        {prod.featured ? 'Featured' : 'Standard'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteProduct(prod.id)}
-                        aria-label={`Delete ${prod.title}`}
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-[#B91C2B] cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

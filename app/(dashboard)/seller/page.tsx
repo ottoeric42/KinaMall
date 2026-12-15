@@ -1,17 +1,47 @@
+import type { Metadata } from 'next';
+import { getProtectedSellerDashboardSsrData } from '../../../src/lib/server/sellerAuth.ts';
+import { SellerAccessNotice } from './_components/SellerAccessNotice.tsx';
+import { SellerAuthGate } from './_components/SellerAuthGate.tsx';
+import { SellerDashboardClientBridge } from './_components/SellerDashboardClientBridge.tsx';
+
 export const dynamic = 'force-dynamic';
 
-export default function SellerDashboardBoundaryPage() {
+export const metadata: Metadata = {
+  title: 'Seller Dashboard — KinaMall',
+  robots: { index: false, follow: false },
+};
+
+export default async function SellerDashboardPage() {
+  const result = await getProtectedSellerDashboardSsrData();
+
+  if (result.status === 'unauthenticated') {
+    return (
+      <SellerAuthGate
+        mode="seller"
+        storeChoices={result.storeChoices}
+        requestedSlug={result.requestedSlug}
+      />
+    );
+  }
+
+  if (result.status === 'no_store' || result.status === 'not_found' || result.status === 'forbidden') {
+    return (
+      <SellerAccessNotice
+        kind={result.status}
+        user={result.user}
+        ownedTenants={result.ownedTenants}
+        requestedSlug={'requestedSlug' in result ? result.requestedSlug : undefined}
+        area="seller"
+      />
+    );
+  }
+
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-6">
-      <p className="text-xs font-semibold uppercase tracking-wider text-[#B91C2B]">
-        Protected Seller Route
-      </p>
-      <h1 className="mt-1 text-xl font-bold text-slate-900">Seller Workspace & Store Setup</h1>
-      <p className="mt-2 text-sm text-slate-600">
-        Phase 1 establishes the separated Next.js App Router seller dashboard boundary. Existing
-        SellerDashboardView, StoreSetupPage, and ThemeCustomizerStudio remain active until Phase 2
-        auth cookie & server guard migration.
-      </p>
-    </section>
+    <SellerDashboardClientBridge
+      user={result.user}
+      ownedTenants={result.ownedTenants}
+      targetTenant={result.targetTenant}
+      initialDashboard={result.initialDashboard}
+    />
   );
 }

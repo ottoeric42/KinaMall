@@ -420,7 +420,7 @@ export const MarketplaceShellProvider: React.FC<MarketplaceShellProviderProps> =
 
   const setupStore = useCallback(() => {
     if (!currentUser) {
-      navigateTab('account', { authMode: 'register' });
+      navigateTab('store-setup');
       return;
     }
     const owned = tenants.find(
