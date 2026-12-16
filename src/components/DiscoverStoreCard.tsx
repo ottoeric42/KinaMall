@@ -46,8 +46,11 @@ export const DiscoverStoreCard: React.FC<DiscoverStoreCardProps> = ({
           <img
             src={activeCoverUrl}
             alt={`${tenant.name} storefront cover`}
+            width={1200}
+            height={750}
             referrerPolicy="no-referrer"
             loading="lazy"
+            decoding="async"
             onError={() => {
               if (uploadedCover && !primaryCoverFailed) {
                 setPrimaryCoverFailed(true);
@@ -81,7 +84,11 @@ export const DiscoverStoreCard: React.FC<DiscoverStoreCardProps> = ({
               <img
                 src={uploadedLogo}
                 alt={`${tenant.name} logo`}
+                width={48}
+                height={48}
                 referrerPolicy="no-referrer"
+                loading="lazy"
+                decoding="async"
                 onError={() => setLogoFailed(true)}
                 className="h-full w-full object-cover"
               />

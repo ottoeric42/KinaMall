@@ -82,26 +82,34 @@ export const StorefrontClientBridge: React.FC<StorefrontClientBridgeProps> = ({
     }
   }, [cart, cartHydrated]);
 
-  // Restore customer session if already signed in on KinaMall
+  // Restore customer session if already signed in on KinaMall (token or HttpOnly session cookie)
   useEffect(() => {
     const storedToken = adaptiveAuthStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'XMLHttpRequest',
+    };
     if (storedToken) {
-      fetch('/api/auth/me', {
-        headers: { Authorization: `Bearer ${storedToken}` },
-      })
-        .then(async (res) => {
-          if (res.ok) {
-            const data = (await res.json()) as { user?: PublicUser };
-            if (data.user) {
-              setAuthToken(storedToken);
-              setCurrentUser(data.user);
-            }
-          } else if (res.status === 401) {
-            adaptiveAuthStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-          }
-        })
-        .catch(() => {});
+      headers.Authorization = `Bearer ${storedToken}`;
     }
+
+    fetch('/api/auth/me', {
+      headers,
+      credentials: 'same-origin',
+    })
+      .then(async (res) => {
+        if (res.ok) {
+          const data = (await res.json()) as { user?: PublicUser };
+          if (data.user) {
+            if (storedToken) {
+              setAuthToken(storedToken);
+            }
+            setCurrentUser(data.user);
+          }
+        } else if (res.status === 401 && storedToken) {
+          adaptiveAuthStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+        }
+      })
+      .catch(() => {});
 
     const supabase = getBrowserSupabaseClient();
     if (!supabase) return;
@@ -114,8 +122,10 @@ export const StorefrontClientBridge: React.FC<StorefrontClientBridgeProps> = ({
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
             Authorization: `Bearer ${session.access_token}`,
           },
+          credentials: 'same-origin',
         });
         if (res.ok && mounted) {
           const data = (await res.json()) as { token?: string; user?: PublicUser };

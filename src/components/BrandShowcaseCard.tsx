@@ -42,8 +42,11 @@ export const BrandShowcaseCard: React.FC<BrandShowcaseCardProps> = ({
           <img
             src={uploadedCover}
             alt={`${store.name} store banner`}
+            width={1200}
+            height={750}
             referrerPolicy="no-referrer"
             loading="lazy"
+            decoding="async"
             onError={() => setCoverFailed(true)}
             className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
@@ -68,6 +71,10 @@ export const BrandShowcaseCard: React.FC<BrandShowcaseCardProps> = ({
               <img
                 src={uploadedLogo}
                 alt={`${store.name} logo`}
+                width={48}
+                height={48}
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 onError={() => setLogoFailed(true)}
                 className="h-full w-full object-cover"

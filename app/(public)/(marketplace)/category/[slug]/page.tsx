@@ -39,10 +39,12 @@ function parsePage(raw: string): number {
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<RawSearchParams>;
 }): Promise<Metadata> {
-  const { slug } = await params;
+  const [{ slug }, resolvedSearchParams] = await Promise.all([params, searchParams]);
   const resolved = resolveCategoryBySlug(slug);
 
   if (!resolved) {
@@ -52,6 +54,14 @@ export async function generateMetadata({
       robots: { index: false, follow: false },
     };
   }
+
+  const query = readParam(resolvedSearchParams, 'q');
+  const location = readParam(resolvedSearchParams, 'location');
+  const sort = parseSort(readParam(resolvedSearchParams, 'sort'));
+  const page = parsePage(readParam(resolvedSearchParams, 'page'));
+  const hasFilterQuery = Boolean(
+    query || (location && location !== 'All') || sort !== 'featured' || page > 1
+  );
 
   const title = `${resolved.label} in Papua New Guinea`;
   const description = `Shop ${resolved.label} (${resolved.subtitle.toLowerCase()}) from verified Papua New Guinea sellers on KinaMall. Compare prices in PGK and order online.`;
@@ -64,10 +74,9 @@ export async function generateMetadata({
     alternates: {
       canonical: canonicalPath,
     },
-    robots: {
-      index: true,
-      follow: true,
-    },
+    robots: hasFilterQuery
+      ? { index: false, follow: true }
+      : { index: true, follow: true },
     openGraph: {
       title: `${title} — KinaMall`,
       description,

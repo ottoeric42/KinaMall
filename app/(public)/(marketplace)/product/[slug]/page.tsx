@@ -307,6 +307,11 @@ export default async function ProductDetailPage({
                     <img
                       src={seller.logoImageUrl}
                       alt={`${seller.name} logo`}
+                      width={44}
+                      height={44}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
                       className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover"
                     />
                   ) : (

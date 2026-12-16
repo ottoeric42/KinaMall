@@ -3498,13 +3498,14 @@ export function createApiApp(): express.Express {
 
   app.get(
     '/api/products',
+    optionalAuth,
     asyncRoute(async (req, res) => {
       const db = await getDb();
       const sellerSlug =
         typeof req.query.sellerSlug === 'string' ? req.query.sellerSlug.trim().toLowerCase() : '';
       const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
       const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
-      const includeUnapproved = req.query.includeAll === 'true';
+      const includeUnapproved = req.query.includeAll === 'true' && req.auth?.role === 'admin';
       const inStockOnly = req.query.inStock === 'true';
       const sortParam = typeof req.query.sort === 'string' ? req.query.sort.trim() : '';
       const rawLimit = Number(req.query.limit);
@@ -3567,14 +3568,45 @@ export function createApiApp(): express.Express {
 
   app.get(
     '/api/orders',
+    requireAuth,
     asyncRoute(async (req, res) => {
       const db = await getDb();
       const sellerSlug =
         typeof req.query.sellerSlug === 'string' ? req.query.sellerSlug.trim().toLowerCase() : '';
-      const orders = sellerSlug
-        ? db.orders.filter((o) => o.items.some((i) => i.sellerSlug === sellerSlug))
-        : db.orders;
-      res.json({ orders });
+
+      if (req.auth!.role === 'admin') {
+        const orders = sellerSlug
+          ? db.orders.filter((o) => o.items.some((i) => i.sellerSlug.toLowerCase() === sellerSlug))
+          : db.orders;
+        res.json({ orders });
+        return;
+      }
+
+      if (sellerSlug) {
+        const targetTenant = db.tenants.find((t) => t.slug.toLowerCase() === sellerSlug);
+        if (!targetTenant) {
+          res.status(404).json({ error: 'Storefront not found.' });
+          return;
+        }
+        if (!isTenantOwnedByAuth(targetTenant, req.auth!)) {
+          res.status(403).json({
+            error: 'You do not have permission to view orders for this storefront.',
+          });
+          return;
+        }
+        const orders = db.orders.filter((o) =>
+          o.items.some((i) => i.sellerSlug.toLowerCase() === sellerSlug)
+        );
+        res.json({ orders });
+        return;
+      }
+
+      const callerEmail = req.auth!.email.toLowerCase();
+      const ownOrders = db.orders.filter(
+        (o) =>
+          o.customerId === req.auth!.userId || o.customer.email.toLowerCase() === callerEmail
+      );
+      res.json({ orders: ownOrders });
     })
   );
 
@@ -3614,14 +3646,15 @@ export function createApiApp(): express.Express {
       }
 
       const db = await getDb();
+      const activeTenantIds = getActiveTenantIdSet(db.tenants);
       const orderItems: OrderItem[] = [];
       const sellerMap = new Map<string, SellerOrderSubtotal>();
 
       for (const reqItem of body.items) {
         const product = db.products.find((p) => p.id === reqItem.productId);
         const qty = Math.max(1, Math.min(50, Math.floor(Number(reqItem.quantity) || 1)));
-        if (!product) {
-          res.status(400).json({ error: 'One or more products in your cart could not be found.' });
+        if (!product || product.moderationStatus !== 'approved' || !activeTenantIds.has(product.sellerId)) {
+          res.status(400).json({ error: 'One or more products in your cart are unavailable.' });
           return;
         }
         if (product.stock < qty) {

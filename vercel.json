@@ -1,28 +1,91 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm run build",
-  "outputDirectory": "dist",
+  "framework": "nextjs",
+  "buildCommand": "npm run next:build",
   "functions": {
     "api/index.ts": {
       "maxDuration": 30
     }
   },
+  "redirects": [
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.kinamall.com"
+        }
+      ],
+      "destination": "https://kinamall.com/$1",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/api",
       "destination": "/api/index?__path=health"
     },
     {
-      "source": "/api/(.*)",
+      "source": "/api/((?!next-health$).*)",
       "destination": "/api/index?__path=$1"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=31536000; includeSubDomains; preload"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(self)"
+        }
+      ]
     },
     {
-      "source": "/s/(.*)",
-      "destination": "/index.html"
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
     },
     {
-      "source": "/((?!api(?:/|$)|assets/|src/assets/|sw\\.js|registerSW\\.js|workbox-.*|manifest\\.webmanifest|favicon\\.ico|favicon\\.png|kinamall-symbol\\.png|icon\\.svg|apple-touch-icon\\.png|pwa-.*\\.png).*)",
-      "destination": "/index.html"
+      "source": "/manifest.webmanifest",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/manifest+json; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, stale-while-revalidate=86400"
+        }
+      ]
+    },
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
     }
   ]
 }

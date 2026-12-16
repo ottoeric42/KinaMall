@@ -5,13 +5,79 @@ const expressBackendOrigin = (
 ).replace(/\/+$/, '');
 
 const nextConfig: NextConfig = {
-  // Server rendering (SSR/ISR) enabled — never use static export ('export').
+  // Server rendering (SSR) enabled — never use static export ('export').
+  poweredByHeader: false,
+  compress: true,
   typescript: {
     tsconfigPath: './tsconfig.next.json',
   },
   images: {
-    // Preserve external seller image URLs and uploaded data URLs identically to Vite SPA.
-    unoptimized: true,
+    formats: ['image/avif', 'image/webp'],
+    remotePatterns: [
+      { protocol: 'https', hostname: '**' },
+      { protocol: 'http', hostname: '**' },
+    ],
+  },
+  async redirects() {
+    return [
+      {
+        source: '/s/:slug',
+        destination: '/store/:slug',
+        permanent: true,
+      },
+      {
+        source: '/s/:slug/page/:pageSlug',
+        destination: '/store/:slug?page=:pageSlug',
+        permanent: true,
+      },
+    ];
+  },
+  async headers() {
+    return [
+      {
+        source: '/(.*)',
+        headers: [
+          {
+            key: 'Strict-Transport-Security',
+            value: 'max-age=31536000; includeSubDomains; preload',
+          },
+          {
+            key: 'X-Content-Type-Options',
+            value: 'nosniff',
+          },
+          {
+            key: 'X-Frame-Options',
+            value: 'SAMEORIGIN',
+          },
+          {
+            key: 'Referrer-Policy',
+            value: 'strict-origin-when-cross-origin',
+          },
+          {
+            key: 'Permissions-Policy',
+            value: 'camera=(), microphone=(), geolocation=(self)',
+          },
+        ],
+      },
+      {
+        source: '/sw.js',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'no-cache, no-store, must-revalidate',
+          },
+        ],
+      },
+      {
+        source: '/api/:path*',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'no-store',
+          },
+        ],
+      },
+    ];
   },
   async rewrites() {
     return {

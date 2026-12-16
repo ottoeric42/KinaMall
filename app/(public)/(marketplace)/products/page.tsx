@@ -60,6 +60,7 @@ export async function generateMetadata({
   const query = readParam(resolved, 'q');
   const category = parseCategory(readParam(resolved, 'category'));
   const location = readParam(resolved, 'location');
+  const sort = parseSort(readParam(resolved, 'sort'));
   const page = parsePage(readParam(resolved, 'page'));
 
   let title = 'Shop Verified Products Across PNG';
@@ -79,7 +80,9 @@ export async function generateMetadata({
     title = `Shop Products (Page ${page})`;
   }
 
-  const hasFilterQuery = Boolean(query || category !== 'All' || (location && location !== 'All'));
+  const hasFilterQuery = Boolean(
+    query || category !== 'All' || (location && location !== 'All') || sort !== 'featured' || page > 1
+  );
 
   return {
     title,
@@ -161,6 +164,24 @@ export default async function ProductsCatalogPage({
         url: `https://kinamall.com/product/${getProductSlug(product)}`,
         name: `${product.title} (${formatKina(product.price)})`,
       })),
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: 'Home',
+          item: 'https://kinamall.com/',
+        },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: 'Products',
+          item: 'https://kinamall.com/products',
+        },
+      ],
     },
   ];
 

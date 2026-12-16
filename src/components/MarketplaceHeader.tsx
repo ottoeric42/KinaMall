@@ -466,6 +466,10 @@ export const MarketplaceHeader: React.FC<MarketplaceHeaderProps> = ({
             <img
               src="/assets/aistudio/133f538b-e12b-4b2c-92de-dc3bdbe7d20c_d52d9f98.png"
               alt="KinaMall official logo"
+              width={40}
+              height={40}
+              fetchPriority="high"
+              decoding="async"
               className="h-8 w-8 sm:h-9 sm:w-9 md:h-10 md:w-10 shrink-0 rounded-lg object-contain"
             />
             <span className="flex flex-col">

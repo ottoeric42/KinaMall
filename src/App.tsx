@@ -367,14 +367,25 @@ export default function App() {
   }, []);
 
   const refreshMarketplaceData = useCallback(async () => {
+    const storedToken = adaptiveAuthStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    const orderHeaders: Record<string, string> = {
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+    if (storedToken) {
+      orderHeaders.Authorization = `Bearer ${storedToken}`;
+    }
+
     const [tenantsRes, productsRes, ordersRes, publicStoresRes] = await Promise.all([
       fetch('/api/tenants'),
       fetch('/api/products'),
-      fetch('/api/orders'),
+      fetch('/api/orders', {
+        headers: orderHeaders,
+        credentials: 'same-origin',
+      }),
       fetch('/api/public/stores'),
     ]);
 
-    if (!tenantsRes.ok || !productsRes.ok || !ordersRes.ok) {
+    if (!tenantsRes.ok || !productsRes.ok) {
       throw new Error('Could not reach KinaMall marketplace API.');
     }
 
@@ -383,11 +394,13 @@ export default function App() {
       platformConfig?: PlatformConfig;
     };
     const productsData = (await productsRes.json()) as { products: Product[] };
-    const ordersData = (await ordersRes.json()) as { orders: Order[] };
+    const ordersData = ordersRes.ok
+      ? ((await ordersRes.json()) as { orders?: Order[] })
+      : { orders: [] };
 
     setTenants(tenantsData.tenants);
     setProducts(productsData.products);
-    setOrders(ordersData.orders);
+    setOrders(Array.isArray(ordersData.orders) ? ordersData.orders : []);
     if (tenantsData.platformConfig) {
       setPlatformConfig(tenantsData.platformConfig);
     }

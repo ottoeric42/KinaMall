@@ -14,7 +14,7 @@ export const ProductVisualBridge: React.FC<{
   product: Product;
   className?: string;
 }> = ({ product, className = '' }) => {
-  return <ProductVisual product={product} className={className} />;
+  return <ProductVisual product={product} className={className} priority />;
 };
 
 export const ProductDetailActions: React.FC<{

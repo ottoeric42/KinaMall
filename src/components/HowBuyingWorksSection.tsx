@@ -78,8 +78,11 @@ export const HowBuyingWorksSection: React.FC = () => {
                     <img
                       src={step.imageUrl}
                       alt={step.imageAlt}
+                      width={1200}
+                      height={896}
                       referrerPolicy="no-referrer"
                       loading="lazy"
+                      decoding="async"
                       onError={() =>
                         setFailedImages((prev) => ({ ...prev, [step.number]: true }))
                       }

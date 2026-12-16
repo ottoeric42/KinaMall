@@ -7,12 +7,14 @@ interface ProductVisualProps {
   product: Product;
   className?: string;
   isDarkSurface?: boolean;
+  priority?: boolean;
 }
 
 export const ProductVisual: React.FC<ProductVisualProps> = ({
   product,
   className = '',
   isDarkSurface = false,
+  priority = false,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const resolvedImageUrl = normalizePublicAssetUrl(product.imageUrl);
@@ -23,8 +25,11 @@ export const ProductVisual: React.FC<ProductVisualProps> = ({
         <img
           src={resolvedImageUrl}
           alt={product.title}
+          width={800}
+          height={600}
           referrerPolicy="no-referrer"
-          loading="lazy"
+          loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={priority ? 'high' : 'auto'}
           decoding="async"
           onError={() => setImgFailed(true)}
           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
