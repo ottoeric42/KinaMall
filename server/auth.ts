@@ -3,11 +3,47 @@ import type { NextFunction, Request, Response } from 'express';
 import type { UserRole } from '../src/types/storefront.ts';
 
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
+const MIN_PRODUCTION_SESSION_SECRET_LEN = 32;
+const MIN_DEV_SESSION_SECRET_LEN = 16;
 
-function getSessionSecret(): string {
-  return process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : EPHEMERAL_SECRET;
+export class SessionConfigError extends Error {
+  readonly statusCode = 503;
+  readonly code = 'SESSION_SECRET_MISSING';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'SessionConfigError';
+  }
+}
+
+export function isStrictProductionSession(): boolean {
+  return Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production';
+}
+
+export function isSessionSecretConfigured(): boolean {
+  const secret = typeof process.env.SESSION_SECRET === 'string' ? process.env.SESSION_SECRET.trim() : '';
+  if (isStrictProductionSession()) {
+    return secret.length >= MIN_PRODUCTION_SESSION_SECRET_LEN;
+  }
+  return true;
+}
+
+function resolveSigningSecretOrNull(): string | null {
+  const secret = typeof process.env.SESSION_SECRET === 'string' ? process.env.SESSION_SECRET.trim() : '';
+  if (isStrictProductionSession()) {
+    return secret.length >= MIN_PRODUCTION_SESSION_SECRET_LEN ? secret : null;
+  }
+  return secret.length >= MIN_DEV_SESSION_SECRET_LEN ? secret : EPHEMERAL_SECRET;
+}
+
+function getSessionSecretOrThrow(): string {
+  const resolved = resolveSigningSecretOrNull();
+  if (!resolved) {
+    throw new SessionConfigError(
+      `SESSION_SECRET (at least ${MIN_PRODUCTION_SESSION_SECRET_LEN} characters) must be configured in production.`
+    );
+  }
+  return resolved;
 }
 
 export function hashPassword(password: string): string {
@@ -42,24 +78,30 @@ export interface SessionClaims {
 }
 
 export function signSessionToken(claims: Omit<SessionClaims, 'exp'>): string {
+  const secret = getSessionSecretOrThrow();
   const payload: SessionClaims = {
     ...claims,
     exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64url');
   const sig = crypto
-    .createHmac('sha256', getSessionSecret())
+    .createHmac('sha256', secret)
     .update(encoded)
     .digest('base64url');
   return `${encoded}.${sig}`;
 }
 
 export function verifySessionToken(token: string): SessionClaims | null {
+  const secret = resolveSigningSecretOrNull();
+  if (!secret) {
+    // Fail closed without throwing if production SESSION_SECRET is unset
+    return null;
+  }
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
   const expectedSig = crypto
-    .createHmac('sha256', getSessionSecret())
+    .createHmac('sha256', secret)
     .update(encoded)
     .digest('base64url');
   if (!timingSafeEqualStrings(sig, expectedSig)) return null;

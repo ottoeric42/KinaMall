@@ -1,5 +1,10 @@
 import { queryPublicDiscoverStores, queryPublicGlobalSearch } from '../../../server/publicDiscovery.ts';
-import { getDb, getFallbackReason, getPersistenceMode } from '../../../server/storeDb.ts';
+import {
+  getDb,
+  getFallbackReason,
+  getPersistenceMode,
+  isStrictProductionPersistence,
+} from '../../../server/storeDb.ts';
 import { getServerSupabaseDbClient, getSupabaseEnvStatus } from '../../../server/supabase.ts';
 import {
   MARKETPLACE_CATEGORIES,
@@ -28,7 +33,7 @@ import { CATEGORY_METAS, resolveCategoryBySlug, resolveProductBySlug } from '../
 import { normalizePublicAssetUrl } from '../storeVisuals.ts';
 
 export interface MarketplaceHomeSsrData {
-  persistenceMode: 'supabase' | 'fallback_unmigrated';
+  persistenceMode: 'supabase' | 'fallback_unmigrated' | 'unavailable';
   fallbackReason: string | null;
   supabaseConfigured: boolean;
   platformConfig: PlatformConfig;
@@ -243,8 +248,8 @@ export async function getStorefrontSsrData(slug: string): Promise<StorefrontSsrD
   const normalizedSlug = slug.trim().toLowerCase();
   if (!normalizedSlug || !/^[a-z0-9-]+$/.test(normalizedSlug)) return null;
 
-  const { client } = getServerSupabaseDbClient();
-  if (client) {
+  const { client, usingServiceRole } = getServerSupabaseDbClient();
+  if (client && (!isStrictProductionPersistence() || usingServiceRole)) {
     try {
       const { data: row, error: tenantErr } = await client
         .from('seller_tenants')

@@ -1,5 +1,4 @@
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createSeedDatabase, type KinaMallDatabase, type StoredUserRecord } from './seedData.ts';
@@ -13,19 +12,34 @@ import type {
   SellerTenant,
 } from '../src/types/storefront.ts';
 
-function resolveFallbackDbFile(): string {
-  if (process.env.VERCEL) {
-    return path.join(os.tmpdir(), 'kinamall-db.json');
+export class PersistenceUnavailableError extends Error {
+  readonly statusCode = 503;
+  readonly code = 'PERSISTENCE_UNAVAILABLE';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'PersistenceUnavailableError';
   }
+}
+
+export function isStrictProductionPersistence(): boolean {
+  if (process.env.VERCEL) return true;
+  if (process.env.NODE_ENV === 'production') {
+    return process.env.KINAMALL_ALLOW_LOCAL_FALLBACK !== 'true';
+  }
+  return false;
+}
+
+function resolveFallbackDbFile(): string {
   return path.resolve(process.cwd(), 'data', 'kinamall-db.json');
 }
 
 let fallbackDb: KinaMallDatabase | null = null;
 let fallbackDbMtimeMs = -1;
-let lastPersistenceMode: 'supabase' | 'fallback_unmigrated' = 'supabase';
+let lastPersistenceMode: 'supabase' | 'fallback_unmigrated' | 'unavailable' = 'supabase';
 let lastFallbackReason: string | null = null;
 
-export function getPersistenceMode(): 'supabase' | 'fallback_unmigrated' {
+export function getPersistenceMode(): 'supabase' | 'fallback_unmigrated' | 'unavailable' {
   return lastPersistenceMode;
 }
 
@@ -118,6 +132,7 @@ interface OrderRow {
   id: string;
   order_number: string;
   customer_id: string | null;
+  profile_id?: string | null;
   customer: Order['customer'];
   items: Order['items'];
   seller_subtotals: Order['sellerSubtotals'];
@@ -281,7 +296,7 @@ function toOrderModel(r: OrderRow): Order {
   return {
     id: r.id,
     orderNumber: r.order_number,
-    customerId: r.customer_id || undefined,
+    customerId: r.customer_id || r.profile_id || undefined,
     customer: r.customer,
     items: Array.isArray(r.items) ? r.items : [],
     sellerSubtotals: Array.isArray(r.seller_subtotals) ? r.seller_subtotals : [],
@@ -292,11 +307,12 @@ function toOrderModel(r: OrderRow): Order {
   };
 }
 
-function toOrderRow(o: Order): OrderRow {
-  return {
+function toOrderRow(o: Order, includeProfileId = true): OrderRow {
+  const customerIsUuid = isUuidString(o.customerId);
+  const row: OrderRow = {
     id: o.id,
     order_number: o.orderNumber,
-    customer_id: o.customerId || null,
+    customer_id: customerIsUuid ? null : o.customerId || null,
     customer: o.customer,
     items: o.items,
     seller_subtotals: o.sellerSubtotals,
@@ -305,6 +321,10 @@ function toOrderRow(o: Order): OrderRow {
     tracking_history: o.trackingHistory,
     created_at: o.createdAt,
   };
+  if (includeProfileId) {
+    row.profile_id = customerIsUuid ? o.customerId || null : null;
+  }
+  return row;
 }
 
 function isMissingTableError(error: { code?: string; message?: string } | null): boolean {
@@ -421,9 +441,14 @@ async function seedSupabaseIfEmpty(client: SupabaseClient, usingServiceRole: boo
   handleWriteError('products', prodRes.error);
 
   if (seed.orders.length > 0) {
-    const ordRes = await client
+    let ordRes = await client
       .from('orders')
-      .upsert(seed.orders.map(toOrderRow), { onConflict: 'id', ignoreDuplicates: true });
+      .upsert(seed.orders.map((o) => toOrderRow(o, true)), { onConflict: 'id', ignoreDuplicates: true });
+    if (ordRes.error && (ordRes.error.code === 'PGRST204' || ordRes.error.code === '42703')) {
+      ordRes = await client
+        .from('orders')
+        .upsert(seed.orders.map((o) => toOrderRow(o, false)), { onConflict: 'id', ignoreDuplicates: true });
+    }
     handleWriteError('orders', ordRes.error);
   }
 }
@@ -582,7 +607,14 @@ async function syncDiffsToSupabase(
   const beforeOrders = new Map(before.orders.map((o) => [o.id, JSON.stringify(o)]));
   const changedOrders = after.orders.filter((o) => beforeOrders.get(o.id) !== JSON.stringify(o));
   if (changedOrders.length > 0) {
-    const res = await client.from('orders').upsert(changedOrders.map(toOrderRow), { onConflict: 'id' });
+    let res = await client
+      .from('orders')
+      .upsert(changedOrders.map((o) => toOrderRow(o, true)), { onConflict: 'id' });
+    if (res.error && (res.error.code === 'PGRST204' || res.error.code === '42703')) {
+      res = await client
+        .from('orders')
+        .upsert(changedOrders.map((o) => toOrderRow(o, false)), { onConflict: 'id' });
+    }
     if (res.error) throw new Error(`Failed saving orders: ${res.error.message}`);
   }
 }
@@ -688,8 +720,19 @@ function persistFallbackDb(db: KinaMallDatabase): void {
 // ============================================================================
 
 export async function getDb(): Promise<KinaMallDatabase> {
+  const strictProd = isStrictProductionPersistence();
   const { client, usingServiceRole } = getServerSupabaseDbClient();
+
   if (client) {
+    if (strictProd && !usingServiceRole) {
+      lastPersistenceMode = 'unavailable';
+      lastFallbackReason =
+        'SUPABASE_SERVICE_ROLE_KEY is required in production for Row Level Security queries.';
+      throw new PersistenceUnavailableError(
+        'Marketplace persistence is unavailable: server database credentials are incomplete.'
+      );
+    }
+
     try {
       const data = await loadFromSupabase(client, usingServiceRole);
       lastPersistenceMode = 'supabase';
@@ -697,38 +740,66 @@ export async function getDb(): Promise<KinaMallDatabase> {
       return data;
     } catch (err) {
       if (err instanceof Error && err.message === 'SUPABASE_TABLES_MISSING') {
+        if (strictProd) {
+          lastPersistenceMode = 'unavailable';
+          throw new PersistenceUnavailableError(
+            'Marketplace database schema is not initialized in Supabase. Apply migrations 001 through 008 before serving production traffic.'
+          );
+        }
         lastPersistenceMode = 'fallback_unmigrated';
         return loadFallbackDb();
       }
       throw err;
     }
   }
+
+  if (strictProd) {
+    lastPersistenceMode = 'unavailable';
+    lastFallbackReason = 'Supabase server credentials are not configured for production.';
+    throw new PersistenceUnavailableError(
+      'Marketplace persistence is unavailable: Supabase server credentials are not configured.'
+    );
+  }
+
   lastPersistenceMode = 'fallback_unmigrated';
-  lastFallbackReason = 'Supabase client not configured on server.';
+  lastFallbackReason = 'Supabase client not configured on server (local development JSON fallback active).';
   return loadFallbackDb();
 }
 
 export async function updateDb(
   mutator: (db: KinaMallDatabase) => void | Promise<void>
 ): Promise<KinaMallDatabase> {
+  const strictProd = isStrictProductionPersistence();
   const { client, usingServiceRole } = getServerSupabaseDbClient();
 
   if (client) {
+    if (!usingServiceRole) {
+      lastPersistenceMode = strictProd ? 'unavailable' : lastPersistenceMode;
+      const msg =
+        'SUPABASE_SERVICE_ROLE_KEY must be configured on the server for authenticated database writes under Row Level Security.';
+      if (strictProd) {
+        lastFallbackReason = msg;
+        throw new PersistenceUnavailableError(msg);
+      }
+      throw new Error(msg);
+    }
+
     try {
       const before = await loadFromSupabase(client, usingServiceRole);
       const after = structuredClone(before);
       await mutator(after);
-      if (!usingServiceRole) {
-        throw new Error(
-          'SUPABASE_SERVICE_ROLE_KEY must be configured on the server for authenticated database writes under Row Level Security.'
-        );
-      }
       await syncDiffsToSupabase(client, before, after);
       lastPersistenceMode = 'supabase';
       lastFallbackReason = null;
       return after;
     } catch (err) {
       if (err instanceof Error && err.message === 'SUPABASE_TABLES_MISSING') {
+        if (strictProd) {
+          lastPersistenceMode = 'unavailable';
+          throw new PersistenceUnavailableError(
+            'Marketplace database schema is not initialized in Supabase. Cannot persist writes until migrations 001 through 008 are applied.'
+          );
+        }
         lastPersistenceMode = 'fallback_unmigrated';
         const db = loadFallbackDb();
         await mutator(db);
@@ -739,8 +810,16 @@ export async function updateDb(
     }
   }
 
+  if (strictProd) {
+    lastPersistenceMode = 'unavailable';
+    lastFallbackReason = 'Supabase server credentials are not configured for production writes.';
+    throw new PersistenceUnavailableError(
+      'Marketplace persistence is unavailable: production writes require configured Supabase persistence.'
+    );
+  }
+
   lastPersistenceMode = 'fallback_unmigrated';
-  lastFallbackReason = 'Supabase client not configured on server.';
+  lastFallbackReason = 'Supabase client not configured on server (local development JSON fallback active).';
   const db = loadFallbackDb();
   await mutator(db);
   persistFallbackDb(db);

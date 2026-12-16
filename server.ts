@@ -19,10 +19,12 @@ import {
 import {
   clearSessionCookie,
   hashPassword,
+  isSessionSecretConfigured,
   optionalAuth,
   parseSessionCookie,
   requireAuth,
   requireRole,
+  SessionConfigError,
   setSessionCookie,
   signSessionToken,
   timingSafeEqualStrings,
@@ -55,7 +57,14 @@ import {
   uploadCustomerAvatar,
   upsertCustomerProfile,
 } from './server/profilesDb.ts';
-import { getDb, getFallbackReason, getPersistenceMode, updateDb } from './server/storeDb.ts';
+import {
+  getDb,
+  getFallbackReason,
+  getPersistenceMode,
+  isStrictProductionPersistence,
+  PersistenceUnavailableError,
+  updateDb,
+} from './server/storeDb.ts';
 import {
   createServerSupabaseAuthClient,
   getServerSupabaseDbClient,
@@ -287,6 +296,35 @@ function toPublicUser(u: StoredUserRecord): PublicUser {
 
 function isTenantPubliclyPublished(tenant: SellerTenant): boolean {
   return tenant.status === 'active' && tenant.publishedConfig?.isPublished !== false;
+}
+
+function canInspectPrivateTenantFields(
+  tenant: SellerTenant,
+  auth?: AuthenticatedRequest['auth']
+): boolean {
+  if (!auth) return false;
+  if (auth.role === 'admin') return true;
+  if (tenant.ownerUserId) return tenant.ownerUserId === auth.userId;
+  return auth.role === 'seller' && auth.sellerSlug === tenant.slug;
+}
+
+function sanitizeTenantForCaller(
+  tenant: SellerTenant,
+  auth?: AuthenticatedRequest['auth']
+): SellerTenant {
+  if (canInspectPrivateTenantFields(tenant, auth)) {
+    return tenant;
+  }
+  return {
+    ...tenant,
+    ownerUserId: undefined,
+    draftConfig: tenant.publishedConfig,
+    hasUnpublishedChanges: false,
+    customDomain: {
+      ...tenant.customDomain,
+      verificationRecord: '',
+    },
+  };
 }
 
 function resolveTenantFromDb(
@@ -582,12 +620,33 @@ export function createApiApp(): express.Express {
   app.get(
     '/api/health',
     asyncRoute(async (_req, res) => {
-      await getDb();
-      res.json({
-        status: 'ok',
+      const strictProduction = isStrictProductionPersistence();
+      const sessionConfigured = isSessionSecretConfigured();
+      let persistenceReady = false;
+      let healthError: string | null = null;
+
+      try {
+        await getDb();
+        persistenceReady = true;
+      } catch (err) {
+        healthError =
+          err instanceof PersistenceUnavailableError
+            ? err.message
+            : 'Database health check failed.';
+      }
+
+      if (!sessionConfigured && strictProduction && !healthError) {
+        healthError = 'SESSION_SECRET (minimum 32 characters) must be configured in production.';
+      }
+
+      const ok = persistenceReady && sessionConfigured;
+      res.status(ok ? 200 : 503).json({
+        status: ok ? 'ok' : 'degraded',
         service: 'kinamall-multi-tenant',
-        persistenceMode: getPersistenceMode(),
-        fallbackReason: getFallbackReason(),
+        strictProduction,
+        persistenceMode: persistenceReady ? getPersistenceMode() : 'unavailable',
+        sessionConfigured,
+        fallbackReason: healthError || getFallbackReason(),
         runtime: process.env.VERCEL ? 'vercel-serverless' : 'node-server',
       });
     })
@@ -595,10 +654,41 @@ export function createApiApp(): express.Express {
 
   app.get(
     '/api/supabase/health',
-    asyncRoute(async (_req, res) => {
+    optionalAuth,
+    asyncRoute(async (req, res) => {
       const report = await verifySupabaseConnectivity();
-      res.status(report.reachable && report.keyAccepted ? 200 : 503).json({
+      const strictProduction = isStrictProductionPersistence();
+      const sessionConfigured = isSessionSecretConfigured();
+      const isAdmin = req.auth?.role === 'admin';
+
+      const sanitizedEnvStatus = isAdmin
+        ? report.envStatus
+        : {
+            hasUrl: report.envStatus.hasUrl,
+            hasKey: report.envStatus.hasKey,
+            hasServiceRoleKey: report.envStatus.hasServiceRoleKey,
+            hasDatabaseUrl: report.envStatus.hasDatabaseUrl,
+            urlFormatValid: report.envStatus.urlFormatValid,
+            isSupabaseApiDomain: report.envStatus.isSupabaseApiDomain,
+            isDashboardUrl: report.envStatus.isDashboardUrl,
+            hasNonRootPath: report.envStatus.hasNonRootPath,
+            usesVitePrefix: report.envStatus.usesVitePrefix,
+            keyType: report.envStatus.keyType,
+          };
+
+      const ready =
+        report.reachable &&
+        report.keyAccepted &&
+        (!strictProduction ||
+          (report.schemaStatus.ready &&
+            report.envStatus.hasServiceRoleKey &&
+            sessionConfigured));
+
+      res.status(ready ? 200 : 503).json({
         ...report,
+        envStatus: sanitizedEnvStatus,
+        strictProduction,
+        sessionConfigured,
         persistenceMode: getPersistenceMode(),
       });
     })
@@ -1110,11 +1200,18 @@ export function createApiApp(): express.Express {
       const fullName = sanitizeText(req.body?.fullName, 70, `${tenant.name} Owner`);
       const email = sanitizeText(req.body?.email, 90).toLowerCase();
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
-      if (!email || !email.includes('@') || password.length < 6) {
-        res.status(400).json({ error: 'Valid email and password (6+ characters) are required.' });
+      if (!email || !EMAIL_REGEX.test(email)) {
+        res.status(400).json({ error: 'Please enter a valid email address.' });
         return;
       }
-      if (db.users.some((u) => u.email === email)) {
+      const passwordErr = validateCustomerPassword(password);
+      if (passwordErr) {
+        res.status(400).json({ error: passwordErr });
+        return;
+      }
+
+      const existingProfileCheck = await findProfileByEmail(email);
+      if (existingProfileCheck.profile || db.users.some((u) => u.email === email)) {
         res.status(409).json({ error: 'Email already registered. Please sign in instead.' });
         return;
       }
@@ -1140,14 +1237,28 @@ export function createApiApp(): express.Express {
       };
 
       let updatedTenant: SellerTenant | null = null;
+      let claimConflict = false;
       await updateDb((draft) => {
-        draft.users.unshift(newUser);
         const t = draft.tenants.find((item) => item.slug === req.params.slug);
-        if (t) {
-          t.ownerUserId = userId;
-          updatedTenant = t;
+        if (!t || t.ownerUserId) {
+          claimConflict = true;
+          return;
         }
+        if (draft.users.some((u) => u.email === email)) {
+          claimConflict = true;
+          return;
+        }
+        draft.users.unshift(newUser);
+        t.ownerUserId = userId;
+        updatedTenant = t;
       });
+
+      if (claimConflict || !updatedTenant) {
+        res.status(409).json({
+          error: 'This storefront or email is already claimed. Please sign in instead.',
+        });
+        return;
+      }
 
       const token = signSessionToken({
         userId: newUser.id,
@@ -1725,15 +1836,19 @@ export function createApiApp(): express.Express {
 
   app.get(
     '/api/tenant/resolve',
+    optionalAuth,
     asyncRoute(async (req, res) => {
       const db = await getDb();
       const resolved = resolveTenantFromDb(db, req);
+      const visibleTenants = db.tenants.filter(
+        (t) => isTenantPubliclyPublished(t) || canInspectPrivateTenantFields(t, req.auth)
+      );
       const payload: TenantResolutionResponse = {
         mode: resolved.mode,
         resolvedVia: resolved.resolvedVia,
         host: resolved.host,
-        tenant: resolved.tenant,
-        allTenants: toTenantDirectory(db.tenants),
+        tenant: resolved.tenant ? sanitizeTenantForCaller(resolved.tenant, req.auth) : null,
+        allTenants: toTenantDirectory(visibleTenants),
       };
       res.json(payload);
     })
@@ -1741,11 +1856,15 @@ export function createApiApp(): express.Express {
 
   app.get(
     '/api/tenants',
-    asyncRoute(async (_req, res) => {
+    optionalAuth,
+    asyncRoute(async (req, res) => {
       const db = await getDb();
+      const visibleTenants = db.tenants.filter(
+        (t) => isTenantPubliclyPublished(t) || canInspectPrivateTenantFields(t, req.auth)
+      );
       res.json({
-        tenants: db.tenants,
-        directory: toTenantDirectory(db.tenants),
+        tenants: visibleTenants.map((t) => sanitizeTenantForCaller(t, req.auth)),
+        directory: toTenantDirectory(visibleTenants),
         platformConfig: db.platformConfig,
       });
     })
@@ -1753,14 +1872,18 @@ export function createApiApp(): express.Express {
 
   app.get(
     '/api/tenants/:slug',
+    optionalAuth,
     asyncRoute(async (req, res) => {
       const db = await getDb();
       const tenant = db.tenants.find((t) => t.slug === req.params.slug);
-      if (!tenant) {
+      if (
+        !tenant ||
+        (!isTenantPubliclyPublished(tenant) && !canInspectPrivateTenantFields(tenant, req.auth))
+      ) {
         res.status(404).json({ error: 'Seller storefront not found.' });
         return;
       }
-      res.json({ tenant });
+      res.json({ tenant: sanitizeTenantForCaller(tenant, req.auth) });
     })
   );
 
@@ -2040,8 +2163,17 @@ export function createApiApp(): express.Express {
             }
           }
         } catch {
-          // Fall back cleanly to server local file storage
+          // Handled cleanly below
         }
+      }
+
+      if (isStrictProductionPersistence()) {
+        res.status(503).json({
+          error:
+            'Store asset upload requires Supabase Storage (store-assets bucket) and SUPABASE_SERVICE_ROLE_KEY in production.',
+          code: 'STORAGE_UNAVAILABLE',
+        });
+        return;
       }
 
       const targetDir = path.join(resolveStoreAssetUploadDir(), safeOwnerKey);
@@ -3759,8 +3891,11 @@ export function createApiApp(): express.Express {
       }
 
       const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
-      if (passcode.length < 6) {
-        res.status(400).json({ error: 'Choose an admin passcode of at least 6 characters.' });
+      const minPasscodeLen = isProduction ? 12 : 6;
+      if (passcode.length < minPasscodeLen) {
+        res.status(400).json({
+          error: `Choose an admin passcode of at least ${minPasscodeLen} characters.`,
+        });
         return;
       }
 
@@ -4100,7 +4235,16 @@ export function createApiApp(): express.Express {
 
   // Express Error Handler (never leaks internal stack traces)
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    const message = err instanceof Error ? err.message : 'Internal server error.';
+    if (err instanceof PersistenceUnavailableError || err instanceof SessionConfigError) {
+      if (!res.headersSent) {
+        res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      return;
+    }
+    const message =
+      !isProduction && err instanceof Error
+        ? err.message
+        : 'An unexpected server error occurred.';
     console.error('[KinaMall API Error]:', err);
     if (!res.headersSent) {
       res.status(500).json({ error: message });

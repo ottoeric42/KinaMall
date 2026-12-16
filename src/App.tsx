@@ -376,7 +376,10 @@ export default function App() {
     }
 
     const [tenantsRes, productsRes, ordersRes, publicStoresRes] = await Promise.all([
-      fetch('/api/tenants'),
+      fetch('/api/tenants', {
+        headers: orderHeaders,
+        credentials: 'same-origin',
+      }),
       fetch('/api/products'),
       fetch('/api/orders', {
         headers: orderHeaders,

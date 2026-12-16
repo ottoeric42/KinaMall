@@ -19,7 +19,11 @@ import type {
   SellerTenant,
   StorefrontConfig,
 } from '../src/types/storefront.ts';
-import { getDb } from './storeDb.ts';
+import {
+  getDb,
+  isStrictProductionPersistence,
+  PersistenceUnavailableError,
+} from './storeDb.ts';
 import { getServerSupabaseDbClient } from './supabase.ts';
 
 interface PublicTenantRow {
@@ -348,6 +352,7 @@ export async function queryPublicDiscoverStores(params?: {
       : 0;
 
   const { client } = getServerSupabaseDbClient();
+  const strictProd = isStrictProductionPersistence();
   let publicStores: PublicDiscoverStore[] | null = null;
 
   if (client) {
@@ -364,7 +369,16 @@ export async function queryPublicDiscoverStores(params?: {
       if (!(err instanceof Error && err.message === 'SUPABASE_TABLES_MISSING')) {
         throw err;
       }
+      if (strictProd) {
+        throw new PersistenceUnavailableError(
+          'Marketplace database schema is not initialized in Supabase.'
+        );
+      }
     }
+  } else if (strictProd) {
+    throw new PersistenceUnavailableError(
+      'Marketplace persistence is unavailable: Supabase server credentials are not configured.'
+    );
   }
 
   if (!publicStores) {
@@ -431,6 +445,7 @@ export async function queryPublicGlobalSearch(params: {
       : 12;
 
   const { client } = getServerSupabaseDbClient();
+  const strictProd = isStrictProductionPersistence();
 
   let allPublicStores: PublicDiscoverStore[] | null = null;
   let candidateProducts: Product[] | null = null;
@@ -529,14 +544,25 @@ export async function queryPublicGlobalSearch(params: {
         }
       } else if (type === 'stores') {
         candidateProducts = [];
+      } else {
+        candidateProducts = [];
       }
     } catch (err) {
       if (!(err instanceof Error && err.message === 'SUPABASE_TABLES_MISSING')) {
         throw err;
       }
+      if (strictProd) {
+        throw new PersistenceUnavailableError(
+          'Marketplace database schema is not initialized in Supabase.'
+        );
+      }
       allPublicStores = null;
       candidateProducts = null;
     }
+  } else if (strictProd) {
+    throw new PersistenceUnavailableError(
+      'Marketplace persistence is unavailable: Supabase server credentials are not configured.'
+    );
   }
 
   if (!allPublicStores || !candidateProducts) {
